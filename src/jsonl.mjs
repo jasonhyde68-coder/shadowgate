@@ -215,7 +215,7 @@ export function recordedCase(rec) {
     ...(rec.event || {}),
     id: rec.id,
     summary: rec.summary || rec.id,
-    stakes: rec.stakes || 'normal',
+    stakes: rec.stakes ?? 'normal',
     expected: given(rec.expected) ? rec.expected : undefined,
   };
 }
@@ -289,11 +289,11 @@ export function runJsonlDiff({
     const b = baseMap.get(c.id)?.record;
     if (!b) continue;
     if (given(c.expected) && String(c.expected) !== String(b.expected)) differs.expected.push(c.id);
-    if (given(c.stakes) && c.stakes !== (b.stakes || 'normal')) differs.stakes.push(c.id);
+    if (given(c.stakes) && c.stakes !== (b.stakes ?? 'normal')) differs.stakes.push(c.id);
     if (Object.entries(c.event || {}).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(b.event?.[k]))) differs.event.push(c.id);
   }
   const alike = new Map();
-  for (const name of new Set(baseRecords.map((r) => String(r.stakes || 'normal')))) alike.set(name.trim().toLowerCase(), [...(alike.get(name.trim().toLowerCase()) || []), name]);
+  for (const name of new Set(baseRecords.map((r) => String(r.stakes ?? 'normal')))) alike.set(name.trim().toLowerCase(), [...(alike.get(name.trim().toLowerCase()) || []), name]);
   for (const names of alike.values()) {
     if (names.length > 1) notes.push(`These are counted as separate groups, though only capitals or spaces differ: ${names.map((x) => JSON.stringify(x)).join(', ')}`);
   }

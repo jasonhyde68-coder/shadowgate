@@ -83,3 +83,25 @@ test('the command in the report can be copied as it is', () => {
   assert.match(page, /node bin\/shadowgate\.mjs override --baseline/);
   assert.doesNotMatch(page, /[^/]shadowgate override/);
 });
+
+for (const group of [0, false, '__proto__']) {
+  test('a drop cannot hide in group ' + group, () => {
+    const rows = (after) => Array.from({ length: 20 }, (_, i) =>
+      often('q' + i, i < 4 ? (after ? 4 : 8) : (after ? 8 : 7))
+        .map(r => i < 4 ? { ...r, group } : r)).flat();
+    const out = diff(rows(false), rows(true));
+    assert.match(out, /\[HOLD\]/, out);
+    assert.match(out, /Worst clear drop/);
+  });
+}
+
+test('the list names a request for human intervention', () => {
+  const row = one('review', 'OK');
+  assert.deepEqual(lookAt(diff([row], [{ ...row, needsHuman: true }])), ['review: needs human review']);
+});
+
+test('an unjudged change shows the new minority answer', () => {
+  const rows = often('open', 8).map(({expected, ...r}) => r);
+  const after = rows.map((r,i) => i ? r : { ...r, label: 'NEW' });
+  assert.match(lookAt(diff(rows, after)).join(' '), /NEW/);
+});

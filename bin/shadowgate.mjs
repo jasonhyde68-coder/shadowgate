@@ -119,6 +119,7 @@ function casesToLookAt(replay) {
     else if (r.status === 'missing_candidate') kinds[3].push([r.id, now.missing ? 'no answer' : `${now.answers.filter((a) => a.missing).length} of ${now.of} answers missing`]);
     else if (worse) kinds[2].push([r.id, change]);
     else if (r.status === 'unlabelled_changed') kinds[4].push([r.id, `${was.missing ? 'not asked' : was.says} today, ${now.says} now, nobody has said what is right`]);
+    else if (now.needsHuman) kinds[4].push([r.id, 'needs human review']);
     else if (now.violations.length) kinds[4].push([r.id, `soft rule ${rules(now)}`]);
   }
   const all = kinds.flat().map(([id, what]) => plain(`${id}: ${what}`));

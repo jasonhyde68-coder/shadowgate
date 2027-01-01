@@ -1,6 +1,6 @@
 # What it catches, and what it misses
 
-Measured with answers made up by chance, because only then the truth is known. Every line below is a situation, played 1,000 times with fresh answers. The settings are the usual ones.
+Measured with answers made up by chance, so we could set the true error rates. Every line below is a situation, played 1,000 times with fresh answers. The settings are the usual ones.
 
 **In short, with eight answers to each question:**
 
@@ -66,8 +66,8 @@ More questions make it harder to be sure about a single one. With 5 answers to 1
 
 ## What this does not show
 
-- Real models don't roll dice. Their answers can depend on each other, for example when a service has a bad hour. Then it will do worse than this.
+- Real models don't roll dice. Their answers can depend on each other, for example when a service has a bad hour. These results may not carry over to dependent answers.
 - The situations were chosen by hand. Other damage gives other numbers.
-- Every answer here was judged right. With real answers, judging is where most mistakes get in.
+- The simulation assumes perfectly accurate grading. With real answers, judging is where most mistakes get in.
 
 `node benchmarks/measure-misses.mjs` makes the tables again, in about a minute. The same starting number gives the same table, and `npm test` plays part of it again.

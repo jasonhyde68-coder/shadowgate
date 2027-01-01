@@ -69,7 +69,7 @@ function computeSlices(rows, sliceField = 'stakes') {
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(r);
   }
-  const slices = {};
+  const slices = Object.create(null);
   for (const [key, list] of buckets.entries()) {
     const mean = (side) => list.reduce((a, x) => a + x[side].right / x[side].of, 0) / list.length;
     const baselineAccuracy = mean('baseline');
