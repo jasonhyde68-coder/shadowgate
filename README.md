@@ -4,7 +4,7 @@
 
 ## Why it exists
 
-I'm building a gardening assistant that may only say what it knows. I tried another model under it: same instructions, twenty questions, eight answers to each.
+I'm building STOMEL, a stateful biological field instrument that hands you the clue, not the act. It may only say what it knows. I tried another model under it: same instructions, twenty questions, eight answers to each.
 
 The overall score hardly moved. I also compared answers without knowing which model wrote them, and picked the new one 13 times out of 20. Both ways, the new model looked fine.
 

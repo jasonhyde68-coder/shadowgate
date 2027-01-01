@@ -1,6 +1,6 @@
 # The model swap
 
-The real results behind the [front page](../../README.md). The product is a gardening assistant that may only say what it knows.
+The real results behind the [front page](../../README.md). The product is STOMEL, a stateful biological field instrument that may only say what it knows.
 
 | File | What it is |
 |---|---|
