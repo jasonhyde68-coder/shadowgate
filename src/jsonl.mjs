@@ -37,10 +37,14 @@ export function loadJsonl(filePath) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !given(obj.id) || !given(obj.label)) {
       throw new Error(`Record in ${where} must include "id" and "label"`);
     }
+    for (const key of ['id', 'expected', 'label', 'stakes']) {
+      if (given(obj[key]) && typeof obj[key] === 'object') throw new Error(key + ' must be a scalar in ' + where);
+    }
     obj.id = String(obj.id);
     // The same case again is a mistake, unless somebody numbered the answers: "run": 1, "run": 2 and so on.
     if (given(obj.run) && !['string', 'number'].includes(typeof obj.run)) throw new Error(`"run" in ${where} must be a number or a name`);
     const run = given(obj.run) ? String(obj.run) : '';
+    if (run !== run.trim()) throw new Error('Remove spaces around run in ' + where);
     const before = seen.get(obj.id) || new Map();
     if (before.has(run) || (before.size && (run === '') !== before.has(''))) {
       const line = before.get(run) ?? [...before.values()][0];

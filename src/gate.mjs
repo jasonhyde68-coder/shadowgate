@@ -108,7 +108,9 @@ export function evaluateGate(replay, policyOverrides = {}) {
     const before = baseline.calibration.overconfidentErrorRate;
     const max = policy.maxOverconfidentErrorRate;
     if (asked('maxOverconfidentErrorRate')) {
-      if (now === null) add('overconfident_errors', label, 'no confidence recorded', `<= ${pct(max)}`, false);
+      if (now !== null && candidate.confidenceMissing) {
+        add('overconfident_errors', label, 'confidence missing for some judged answers', `<= ${pct(max)}`, false);
+      } else if (now === null) add('overconfident_errors', label, 'no confidence recorded', `<= ${pct(max)}`, false);
       else add('overconfident_errors', label, pct(now), `<= ${pct(max)}`, now <= max + EPS);
     } else if (now === null || before === null) {
       skip('overconfident_errors', label, 'confidence not recorded for both versions', `<= ${pct(max)}`);
@@ -132,6 +134,7 @@ export function evaluateGate(replay, policyOverrides = {}) {
     } else if (missing && value <= policy[key] + EPS) {
       const gaps = `not recorded for ${missing} ${many ? 'answer' : 'case'}${missing === 1 ? '' : 's'}`;
       if (gapsHold || asked(key)) add(id, label, gaps, limit, false);
+      else if (before !== null && !baseline.costMissing) add(id, label, gaps, limit, false, false);
       else skip(id, label, gaps, limit);
     } else {
       add(id, label, show(value), limit, value <= policy[key] + EPS);

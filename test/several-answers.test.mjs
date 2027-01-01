@@ -233,3 +233,35 @@ test('the report shows every answer, and a drop that may be chance is not called
   assert.match(card, /YES ×4, NO ×2/);
   assert.equal(card.match(/st-pill [^>]*>([^<]*)/)[1], 'LOWER, MAYBE CHANCE');
 });
+
+test('a missing correction cannot hide in an allowed coverage gap', () => {
+  const base = rec(fill(20, 8), 8);
+  const fixtures = path.join(dir, 'coverage.jsonl');
+  const lock = spawnSync(process.execPath, [CLI, 'override', '--baseline', lines(base), '--id', 'c0', '--expect', 'YES', '--fixtures', fixtures], { encoding: 'utf8' });
+  assert.equal(lock.status, 0);
+  for (const times of [1, 8]) {
+    const rows = rec(fill(20, times), times).filter(x => x.id !== 'c0');
+    assert.equal(diff(rows, rows, '--fixtures', fixtures, '--policy', file({ minCoverageRate: 0.95 })).verdict, 'HOLD');
+  }
+});
+
+test('partial costs cannot restore approval after losing the cost record', () => {
+  const rows = rec(fill(20, 8), 8, { costUsd: 0.001 });
+  assert.equal(diff(rows, rows.map((x,i) => i ? { ...x, costUsd: undefined } : x)).verdict, 'ESCALATE');
+});
+
+test('a confidence ceiling requires confidence on wrong answers too', () => {
+  const rows = rec([7, ...fill(19, 8)], 8, { confidence: 0.95 });
+  const cand = rows.map(x => x.label === 'NO' ? { ...x, confidence: undefined } : x);
+  assert.equal(diff(rows, cand, '--policy', file({ maxOverconfidentErrorRate: 0 })).verdict, 'HOLD');
+});
+
+test('different structured labels cannot agree as object Object', () => {
+  const rows = rec(fill(20, 8), 8, { expected: { ok: true }, label: { ok: true } });
+  assert.equal(diff(rows, rows.map(x => ({ ...x, label: { ok: false } }))).code, 2);
+});
+
+test('padding a run number cannot create another independent answer', () => {
+  const rows = rec(fill(20, 8), 8);
+  assert.equal(diff(rows, [...rows, ...rows.map(x => ({ ...x, run: x.run + ' ' }))]).code, 2);
+});
