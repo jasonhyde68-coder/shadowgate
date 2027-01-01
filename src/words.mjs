@@ -29,16 +29,16 @@ export function casesBehind(replay, gate) {
     else if (row.status === 'unlabelled_changed') kinds[4].push({ row, what: `${was.missing ? 'not asked' : was.says} today, ${now.says} now, nobody has said what is right`, short: 'Nobody has said what is right' });
     else if (aggregateOnly && row.comparable && now.right / now.of < was.right / was.of &&
       (group === undefined || String(row.stakes) === group)) {
-      put(3, 'lower score in the comparison', change);
+      put(3, 'scored lower', change);
     }
-    else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > gate.policy.maxUnitCostUsd)) put(3, 'over the cost limit per answer');
-    else if (failed.has('overconfident_errors') && now.answers.some(a => a.correct === false && a.confidence >= 0.85)) put(3, 'high-confidence error');
-    else if (failed.has('overconfident_errors') && now.answers.some(a => !a.missing && a.correct !== null && a.confidence === null)) put(3, 'confidence missing');
-    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'above the average cost budget per answer');
-    else if ((failed.has('cost_budget') || failed.has('max_unit_cost')) && now.answers.some(a => !a.missing && a.costUsd === null)) put(3, 'cost missing');
+    else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > gate.policy.maxUnitCostUsd)) put(3, 'an answer costs more than one may');
+    else if (failed.has('overconfident_errors') && now.answers.some(a => a.correct === false && a.confidence >= 0.85)) put(3, 'wrong while it was sure');
+    else if (failed.has('overconfident_errors') && now.answers.some(a => !a.missing && a.correct !== null && a.confidence === null)) put(3, 'confidence not recorded');
+    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'costs more than the average may be');
+    else if ((failed.has('cost_budget') || failed.has('max_unit_cost')) && now.answers.some(a => !a.missing && a.costUsd === null)) put(3, 'cost not recorded');
     else if ((failed.has('p95_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP95LatencyMs)) ||
-      (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP99LatencyMs))) put(3, 'above the latency threshold');
-    else if ((failed.has('p95_latency') || failed.has('p99_latency')) && now.answers.some(a => !a.missing && a.latencyMs === null)) put(3, 'speed missing');
+      (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP99LatencyMs))) put(3, 'slower than the limit');
+    else if ((failed.has('p95_latency') || failed.has('p99_latency')) && now.answers.some(a => !a.missing && a.latencyMs === null)) put(3, 'speed not recorded');
     else if (now.needsHuman) put(4, 'needs human review');
     else if (now.violations.length) put(4, `soft rule ${rules(now)}`);
   }
@@ -51,7 +51,7 @@ function sentence(check, { replay, policy }) {
   const clearly = replay.repeated ? 'clearly ' : '';
   const measured = /^\$?\d/.test(String(check.actual));
   switch (check.id) {
-    case 'missing_regressions': return 'missing answers put clear losses over the regression limit';
+    case 'missing_regressions': return `${count(check.actual - counts.got_worse, 'question')} that went well today got no answer`;
     case 'coverage_rate': {
       const n = Math.max(counts.missing_candidate, candidate.missingCount);
       return n ? `${count(n, 'question')} ${n === 1 ? 'is' : 'are'} missing answers` : 'there was nothing to compare';
@@ -74,7 +74,7 @@ function sentence(check, { replay, policy }) {
     case 'mcnemar_significance':
       return 'it is not better by more than chance';
     case 'overconfident_errors':
-      return measured ? 'the rate of high-confidence errors exceeds the limit' : 'its confidence was not recorded for every answer';
+      return measured ? 'too many answers are wrong and sure at the same time' : 'its confidence was not recorded for every answer';
     case 'p95_latency':
     case 'p99_latency':
       return measured ? 'it is too slow' : 'its speed was not recorded for every answer';
@@ -82,7 +82,7 @@ function sentence(check, { replay, policy }) {
     case 'max_unit_cost':
       return measured ? 'it costs too much' : 'its cost was not recorded for every answer';
     case 'enough_answers':
-      return `about ${count(replay.repeated.blind.needed, 'answer')} per question may be needed to detect a complete failure`;
+      return 'with this few answers, a question could break completely without being noticed';
     case 'unreviewed_changes':
       return `${count(counts.unlabelled_changed, 'answer')} changed, and nobody has judged ${counts.unlabelled_changed === 1 ? 'it' : 'them'}`;
     case 'soft_violations':

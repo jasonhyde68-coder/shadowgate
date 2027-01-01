@@ -2,7 +2,7 @@
  * Several answers per case. A model can answer the same case differently each time, so one answer that got worse proves little.
  *
  * The question asked here: if both versions were the same, how often would sharing out the recorded answers between them
- * look at least this bad? Exact, and only within each case, so an easy case never stands in for a hard one.
+ * look at least this bad? Only within each case, so an easy case never stands in for a hard one.
  */
 
 /** Together the checks below may raise a false alarm in at most 1 of 20 comparisons of a version with itself. */
@@ -60,7 +60,7 @@ function anyCase(p, groups, extra = 0) {
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
-/** Chance that all these cases together come out at least this low. Exact, or the normal curve when there are very many. */
+/** Chance that all these cases together come out at least this low. Added up one by one; for many cases with uneven numbers of answers a curve comes close enough. */
 export function chanceOfDrop(cases) {
   const groups = kinds(cases);
   if (!groups.length) return 1;
@@ -73,15 +73,32 @@ export function chanceOfDrop(cases) {
   for (const g of groups) g.step /= unit;
 
   const stepOf = new Map(groups.map((g) => [`${g.n}/${g.m}`, g.step]));
-  let seen = 0;
-  for (const k of cases) {
-    const lowest = Math.max(0, k.b + k.c - k.n);
-    if (Math.min(k.m, k.b + k.c) > lowest) seen += stepOf.get(`${k.n}/${k.m}`) * (k.c - lowest);
-  }
+  const lowSum = () => {
+    let sum = 0;
+    for (const k of cases) {
+      const lowest = Math.max(0, k.b + k.c - k.n);
+      if (Math.min(k.m, k.b + k.c) > lowest) sum += stepOf.get(`${k.n}/${k.m}`) * (k.c - lowest);
+    }
+    return sum;
+  };
+  let seen = lowSum();
   const size = groups.reduce((a, g) => a + g.count * g.step * (g.dist.length - 1), 0);
   const many = groups.reduce((a, g) => a + g.count, 0);
 
-  if (whole && size * many < 2e7) {
+  const WORK = 2e7;
+  let slack = 0;
+  let exact = whole && size * many < WORK;
+  if (!exact && many <= 40) {
+    // Uneven numbers of answers make the steps too fine to add up one by one. On a coarser grid it still works for a
+    // few cases, where the curve below is not good enough. What rounding could hide counts as "at least this bad".
+    const grid = WORK / many / size;
+    for (const g of groups) g.step = Math.max(1, Math.round(g.step * grid));
+    for (const g of groups) slack += g.count * (g.dist.length - 1);
+    for (const g of groups) stepOf.set(`${g.n}/${g.m}`, g.step);
+    seen = lowSum();
+    exact = true;
+  }
+  if (exact) {
     let all = new Float64Array([1]);
     for (const g of groups) {
       for (let i = 0; i < g.count; i++) {
@@ -93,18 +110,23 @@ export function chanceOfDrop(cases) {
       }
     }
     let p = 0;
-    for (let i = 0; i <= Math.round(seen); i++) p += all[i];
+    for (let i = 0; i <= Math.min(all.length - 1, Math.round(seen) + slack); i++) p += all[i];
     return Math.min(1, p);
   }
   let mean = 0;
   let spread = 0;
+  let lean = 0;
   for (const g of groups) {
     const low = g.dist[0].x;
     const avg = g.dist.reduce((a, s) => a + s.p * (s.x - low), 0);
     mean += g.count * g.step * avg;
     spread += g.count * g.step ** 2 * g.dist.reduce((a, s) => a + s.p * (s.x - low - avg) ** 2, 0);
+    lean += g.count * g.step ** 3 * g.dist.reduce((a, s) => a + s.p * (s.x - low - avg) ** 3, 0);
   }
-  return normalCdf((seen - mean) / Math.sqrt(spread));
+  // the normal curve, corrected for leaning to one side: answers that are nearly always right make it lean
+  const z = (seen - mean) / Math.sqrt(spread);
+  const bend = ((lean / spread ** 1.5) * (z * z - 1) * Math.exp((-z * z) / 2)) / (6 * Math.sqrt(2 * Math.PI));
+  return Math.min(1, Math.max(0, normalCdf(z) - bend));
 }
 
 function normalCdf(z) {

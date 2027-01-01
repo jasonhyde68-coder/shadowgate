@@ -10,12 +10,13 @@
  * (5 to 30 cases, 3 to 10 answers per version per case).
  *
  * To do less, or other ones at the same time: node benchmarks/check-the-math.mjs 50 7
- * makes 50 comparisons from starting number 7.
+ * makes 50 comparisons from starting number 7. A third number is the most answers to one case, 10 if left out.
  */
 import { chanceOfDrop } from '../src/repeats.mjs';
 
 const NUM_COMPARISONS = Number(process.argv[2] || 200);
 const NUM_SHUFFLES = 100_000;
+const MOST_ANSWERS = Number(process.argv[4] || 10);
 const EPS = 1e-12;
 
 // Deterministic PRNG (xoshiro128** seeded via splitmix32) for reproducibility
@@ -119,8 +120,8 @@ function generateComparisons(rng) {
     const regime = idx % 4;
     const cases = [];
     for (let i = 0; i < K; i++) {
-      const n = randInt(rng, 3, 10);
-      const m = regime === 0 ? n : randInt(rng, 3, 10);
+      const n = randInt(rng, 3, MOST_ANSWERS);
+      const m = regime === 0 ? n : randInt(rng, 3, MOST_ANSWERS);
       // Pick underlying pass rates to span small, medium, large, and zero/negative drops
       let pToday = 0.2 + (rng() % 75) / 100; // 0.20..0.94
       let delta = 0;

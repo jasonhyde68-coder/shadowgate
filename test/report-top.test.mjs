@@ -47,6 +47,11 @@ test('SHIP says what it does not know', () => {
   assert.deepEqual(r.first, []);
 });
 
+test('SHIP after asking each question once says so', () => {
+  const once = names(5).map((id) => ({ id, label: 'OK', expected: 'OK' }));
+  assert.match(look(once, once).also[0], /asked only once/);
+});
+
 test('what got worse but stays within a limit is shown with SHIP too', () => {
   // the others got better, so the whole did not drop
   const r = look(names(20).flatMap((id, i) => often(id, i ? 7 : 8)), names(20).flatMap((id, i) => often(id, i ? 8 : 0)), { maxRegressions: 1 });
@@ -85,7 +90,7 @@ test('a number that is missing is not called slow or expensive', () => {
 
 test('a person is asked in words', () => {
   const few = names(12).flatMap((id) => often(id, 8).slice(0, 3));
-  assert.deepEqual([look(few, few).title, look(few, few).also[0]], ['ESCALATE: about five answers per question may be needed to detect a complete failure', 'A person needs to review this before release.']);
+  assert.deepEqual([look(few, few).title, look(few, few).also[0]], ['ESCALATE: with this few answers, a question could break completely without being noticed', 'A person has to look at this before it goes out.']);
   const open = (label) => names(3).map((id, i) => ({ id, label: i ? 'same' : label }));
   const r = look(open('old'), open('new'));
   assert.equal(r.title, 'ESCALATE: one answer changed, and nobody has judged it');
@@ -96,7 +101,7 @@ test('coverage tolerance cannot erase a clear loss of a previously reliable case
   const base = names(20).flatMap((id,i) => often(id,i ? 7 : 8));
   const cand = names(20).slice(1).flatMap(id => often(id,8));
   const r = look(base,cand,{minCoverageRate:0.95});
-  assert.match(r.title,/^HOLD: .*missing/);
+  assert.equal(r.title,'HOLD: one question that went well today got no answer');
   assert.deepEqual(r.first,['q0']);
   assert.match(look(base,cand,{minCoverageRate:0.95,maxRegressions:1}).title,/^SHIP/);
 });
@@ -105,6 +110,7 @@ test('a group drop points to the lower scoring cases without calling them indivi
   const rows = after => names(20).flatMap((id,i) => often(id,i<4 ? (after?4:8) : (after?8:7),{group:i<4?'critical':'other'}));
   const r = look(rows(false),rows(true));
   assert.match(r.title,/critical/);
+  assert.match(r.out,/Look at:\s+- q0: scored lower: right 8 of 8 today, 4 of 8 now/);
   assert.deepEqual(r.first,names(4));
   assert.equal(new Set([...r.first,...r.rest]).size,20);
 });
@@ -126,7 +132,7 @@ test('limited samples do not promise certainty or claim nothing is broken', () =
 test('a confidence failure describes the joint rate and identifies the affected case', () => {
   const rows = often('wrong',0,{confidence:0.98});
   const r = look(rows,rows,{maxOverconfidentErrorRate:0});
-  assert.match(r.title,/high-confidence errors/);
+  assert.match(r.title,/wrong and sure at the same time/);
   assert.deepEqual(r.first,['wrong']);
 });
 

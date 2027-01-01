@@ -48,7 +48,7 @@ node bin/shadowgate.mjs diff --baseline examples/model-swap/today.jsonl --candid
 
 The score drops further this time, from 89.4% to 86.9%, and the answer is still **SHIP**. Nothing clearly got worse: the same model just answers a little differently each time.
 
-**How it tells the two apart:** it works out how often mixing up the recorded answers between the two versions would look this bad by luck. Only when that is rare does a drop count. That is an exact permutation test for each question, each group and the whole, corrected for how many there are. When nothing really changed, luck in the right and wrong answers holds a version in at most 1 of 20 comparisons.
+**How it tells the two apart:** it works out how often mixing up the recorded answers between the two versions would look this bad by luck. Only when that is rare does a drop count. That is a permutation test for each question, each group and the whole, corrected for how many there are. The limits are set so that luck alone holds a version where nothing really changed in at most 1 of 20 comparisons.
 
 [How the test was done, and what is weak about it](examples/model-swap/README.md)
 
@@ -68,7 +68,7 @@ The score drops further this time, from 89.4% to 86.9%, and the answer is still 
 | Verdict | Meaning |
 |---|---|
 | `SHIP` | Everything that could be checked has passed. What could not be checked is listed |
-| `ESCALATE` | Nothing is broken, but a person has to look first: too few answers to be sure, or a changed answer that nobody has judged |
+| `ESCALATE` | No limit was broken, but a person has to look first: too few answers to be sure, or a changed answer that nobody has judged |
 | `HOLD` | Something clearly got worse, or a limit was broken |
 
 Only `SHIP` ends with exit code 0, so it can stop a release by itself. It runs on your computer and sends nothing anywhere.

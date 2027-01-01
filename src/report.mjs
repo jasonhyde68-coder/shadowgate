@@ -103,9 +103,11 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
   const unsure = gate.checks.filter((c) => c.skipped).length;
   const lower = replay.repeated?.lower || 0;
   const more = [
-    ...(gate.verdict === 'ESCALATE' ? ['A person needs to review this before release.'] : []),
+    ...(gate.verdict === 'ESCALATE' ? ['A person has to look at this before it goes out.'] : []),
+    ...(gate.checks.some((c) => c.id === 'enough_answers' && !c.ok) ? [`About ${count(replay.repeated.blind.needed, 'answer')} to each question would show it.`] : []),
     ...why.also.map((s) => `${capital(s)}.`),
     ...(gate.verdict === 'SHIP' && lower ? [`${capital(count(lower, 'question'))} scored lower, but that can be chance.`] : []),
+    ...(gate.verdict === 'SHIP' && !replay.repeated ? ['Each question was asked only once. If the answers vary, a fault can slip through.'] : []),
     ...(gate.verdict === 'SHIP' && unsure ? [`${capital(count(unsure, 'check'))} could not be made, see below.`] : []),
   ];
 

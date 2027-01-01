@@ -7,7 +7,7 @@ Every setting and file format. For what ShadowGate is and why it exists, start a
 | Verdict | Exit code | Meaning |
 |---|---|---|
 | `SHIP` | 0 | Every check that could be made has passed. What could not be checked is listed. |
-| `ESCALATE` | 1 | Nothing is broken, but a person has to look first. |
+| `ESCALATE` | 1 | No limit was broken, but a person has to look first. |
 | `HOLD` | 1 | A limit was broken. |
 | | 2 | It could not be checked: a file is missing, or a setting is mistyped. |
 
@@ -52,9 +52,9 @@ A model can answer the same case differently each time. **With one answer per ca
 {"id":"ord-02","run":2,"label":"REVIEW","expected":"BLOCK"}
 ```
 
-Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. When nothing really changed, luck in the right and wrong answers holds a version in at most 1 of 20 comparisons. That counts all these checks together, and it holds as long as the answers of both versions were collected in the same way. Hard rules, locked corrections and limits for speed and cost stand apart from it: one broken hard rule is enough.
+Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. The limits are set so that luck alone holds a version where nothing really changed in at most 1 of 20 comparisons, all these checks together. That only works when the answers don't depend on each other. So ask both versions in the same way, and at the same time: an hour in which a service does badly should hit both. Hard rules, locked corrections and limits for speed and cost stand apart from it: one broken hard rule is enough.
 
-Two programs look at this from different sides. `benchmarks/check-the-math.mjs` checks the chance of a single drop by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. An AI agent wrote it without reading the formula, and no difference was larger than luck allows. `benchmarks/measure-misses.mjs` plays whole comparisons and counts how often a version is held: [the numbers](WHAT-IT-MISSES.md).
+Two programs look at this from different sides. `benchmarks/check-the-math.mjs` checks the chance of a single drop by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. An AI agent wrote it without reading the formula, and no difference was larger than luck allows. With uneven numbers of answers the chance is not added up one by one but comes close: `node benchmarks/check-the-math.mjs 50 7 20` checks that part, with up to 20 answers. `benchmarks/measure-misses.mjs` plays whole comparisons and counts how often a version is held: [the numbers](WHAT-IT-MISSES.md).
 
 | What happens | Verdict |
 |---|---|

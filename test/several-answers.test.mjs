@@ -279,3 +279,15 @@ test('a group may be called group or stakes, but not both with two meanings', ()
   for (const key of ['group', 'stakes']) assert.match(JSON.stringify(diff(named(key), worse)), /rare/);
   assert.equal(diff(named('group').map((x) => ({ ...x, stakes: 'something else' })), worse).code, 2);
 });
+
+test('uneven numbers of answers: a drop that luck explains is not called clear', () => {
+  // really dealt out 3,000,000 times, a drop this large came up 1.391% of the time. The plain normal curve said 1.187%, under the limit of 1.25%.
+  const cases = [[12, 11, 17, 15], [17, 17, 3, 2], [15, 14, 14, 11], [10, 7, 19, 17], [15, 14, 11, 8], [10, 9, 10, 6]].map(([n, b, m, c]) => ({ n, b, m, c }));
+  assert.ok(Math.abs(chanceOfDrop(cases) - 0.01391) < 0.0003, String(chanceOfDrop(cases)));
+});
+
+test('the coarser sum and the curve agree where one takes over from the other', () => {
+  const cases = (k) => Array.from({ length: k }, (_, i) => { const n = 3 + ((i * 7) % 18), m = 3 + ((i * 5 + 3) % 18); return { n, m, b: n - (i % 2), c: m - 1 - (i % 3 === 0 && m > 4) }; });
+  const [a, b] = [chanceOfDrop(cases(40)), chanceOfDrop(cases(41))];
+  assert.ok(a > 0 && b > 0 && Math.abs(Math.log(a / b)) < 0.5, `${a} ${b}`);
+});

@@ -73,7 +73,7 @@ export function evaluateGate(replay, policyOverrides = {}) {
   if (many && candidate.coverageRate >= policy.minCoverageRate) {
     const lost = replay.rows.filter(r => r.candidate.missing && r.clear === 'worse').length;
     if (lost && counts.got_worse <= policy.maxRegressions && counts.got_worse + lost > policy.maxRegressions) {
-      add('missing_regressions', 'Clear losses including missing cases', counts.got_worse + lost, '<= ' + policy.maxRegressions, false);
+      add('missing_regressions', 'Cases that clearly got worse, with the ones that got no answer', counts.got_worse + lost, `<= ${policy.maxRegressions}`, false);
     }
   }
   add('baseline_regressions', many ? 'Cases that clearly got worse' : 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
