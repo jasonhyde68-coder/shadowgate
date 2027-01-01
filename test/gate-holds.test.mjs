@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { runShadowReplay, evaluateGate, compileRule, renderTriageHtml } from '../src/index.mjs';
 
@@ -264,6 +265,11 @@ test('the page saves only for itself, only known answers, and can take one back'
     assert.equal(await send({ remove: true }), 200);
     assert.equal(stored(), '');
   } finally {
-    server.kill();
+    // Windows deletes no folder that a program still works in, so wait until it has stopped.
+    if (server.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, 'exit');
+      server.kill();
+      await stopped;
+    }
   }
 });
