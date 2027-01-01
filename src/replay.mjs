@@ -299,7 +299,7 @@ export function runShadowReplay({
       ...Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),
       // Right before and wrong now, also when a broken rule is why. Cases without an answer count under missing,
       // and a broken correction counts under corrections: it may have been wrong before too.
-      got_worse: rows.filter((r) => (repeated ? r.clear === 'worse' : r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
+      got_worse: rows.filter((r) => !r.candidate.missing && (repeated ? r.clear === 'worse' : r.comparable && r.baseline.correct && !r.candidate.correct)).length,
     },
     baseline,
     candidate,

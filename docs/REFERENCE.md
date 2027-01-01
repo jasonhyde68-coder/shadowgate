@@ -146,11 +146,13 @@ The page is only reachable from your own computer.
 | `src/fixtures.mjs` | Keeps the corrections |
 | `src/repeats.mjs` | Tells a real drop from answers that vary anyway |
 | `src/stats.mjs` | McNemar, Wilson interval, calibration |
+| `src/words.mjs` | Says in plain sentences why the verdict is what it is, and which cases are behind it |
 | `src/report.mjs` | The report and the page |
 | `src/router.mjs` | Sends a case to the next, more expensive step when the first is unsure (used by the examples) |
 | `test/gate-holds.test.mjs` | One test for every way the gate was once fooled |
 | `test/several-answers.test.mjs` | Several answers per case |
 | `test/front-page.test.mjs` | Checks that the example on the front page still gives what it says |
+| `test/report-top.test.mjs` | Checks that the report opens with the right sentence and the right cases |
 | `test/what-it-prints.test.mjs` | Checks that the cases behind a verdict are named, and that [what it misses](WHAT-IT-MISSES.md) still has the right numbers |
 | `benchmarks/measure-misses.mjs` | Makes those numbers |
 | `benchmarks/check-the-math.mjs` | Checks the chance of a single drop without its formula. Takes a minute or two |

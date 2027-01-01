@@ -1,0 +1,93 @@
+// The report opens with the verdict in plain words, then the questions behind it, then the checks.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadowgate-top-'));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+let n = 0;
+const file = (rows) => {
+  const p = path.join(dir, `${++n}.jsonl`);
+  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n'));
+  return p;
+};
+const often = (id, right, more = {}) => Array.from({ length: 8 }, (_, k) => ({ id, run: k + 1, label: k < right ? 'OK' : 'NO', expected: 'OK', ...more }));
+const names = (count) => Array.from({ length: count }, (_, i) => `q${i}`);
+function look(base, cand, policy) {
+  const report = path.join(dir, `${++n}.html`);
+  const args = ['bin/shadowgate.mjs', 'diff', '--baseline', typeof base === 'string' ? base : file(base), '--candidate', typeof cand === 'string' ? cand : file(cand), '--report', report];
+  if (policy) { const p = path.join(dir, `${++n}.json`); fs.writeFileSync(p, JSON.stringify(policy)); args.push('--policy', p); }
+  const r = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
+  assert.notEqual(r.status, 2, r.stderr);
+  const html = fs.readFileSync(report, 'utf8').split('</style>')[1];
+  const text = (s) => s.replace(/<[^>]+>/g, '').replaceAll('&#39;', "'").trim();
+  const [above, below = ''] = html.split('<h2>What was checked</h2>');
+  return { out: r.stdout, above, below, title: text(html.match(/<h1>(.*?)<\/h1>/s)[1]), also: [...html.matchAll(/<p class="also">(.*?)<\/p>/gs)].map((m) => text(m[1])), first: [...above.matchAll(/class="trace-id">([^<]*)/g)].map((m) => m[1]), rest: [...below.matchAll(/class="trace-id">([^<]*)/g)].map((m) => m[1]) };
+}
+
+test('the example: the verdict in words, the two questions behind it, and the other 18 below the checks', () => {
+  const r = look('examples/model-swap/today.jsonl', 'examples/model-swap/new-model.jsonl');
+  assert.equal(r.title, 'HOLD: two questions clearly got worse');
+  assert.deepEqual(r.also, ["The group “things it can't see” clearly dropped, from 96.9% to 53.1% right."]);
+  assert.deepEqual(r.first, ['radishes-right-now', 'garlic-rotting']);
+  assert.match(r.above, /Right 7 of 8 today, 0 of 8 now/);
+  assert.match(r.below, /The other 18 questions/);
+  assert.equal(r.rest.length, 18);
+});
+
+test('SHIP says what it does not know', () => {
+  const r = look('examples/model-swap/today.jsonl', 'examples/model-swap/today-again.jsonl');
+  assert.equal(r.title, 'SHIP: everything that could be checked has passed');
+  assert.deepEqual(r.also, ['Three questions scored lower, but that can be chance.', 'Five checks could not be made, see below.']);
+  assert.deepEqual(r.first, []);
+});
+
+test('what got worse but stays within a limit is shown with SHIP too', () => {
+  // the others got better, so the whole did not drop
+  const r = look(names(20).flatMap((id, i) => often(id, i ? 7 : 8)), names(20).flatMap((id, i) => often(id, i ? 8 : 0)), { maxRegressions: 1 });
+  assert.equal(r.title, 'SHIP: everything that could be checked has passed');
+  assert.match(r.above, /Within your limits, but worth a look/);
+  assert.deepEqual(r.first, ['q0']);
+});
+
+test('the heaviest reason comes first, and a question without an answer is not also called worse', () => {
+  const base = names(30).flatMap((id) => often(id, 8));
+  const cand = names(30).flatMap((id, i) => (i === 20 ? [] : often(id, i < 13 ? 0 : 8)));
+  const r = look(base, cand);
+  assert.equal(r.title, 'HOLD: 13 questions clearly got worse');
+  assert.equal(r.also[0], 'One question is missing answers.');
+  assert.match(r.out, /worse=13, .*missing=1,/);
+  assert.equal(r.first.length, 10);
+  assert.equal(r.first.length + r.rest.length, 30);
+  assert.deepEqual(r.rest.slice(0, 4), ['q10', 'q11', 'q12', 'q20'], 'the rest starts with what did not fit above');
+});
+
+test('a question that broke stays broken when one of its answers is missing', () => {
+  const base = names(20).flatMap((id) => often(id, 8));
+  const cand = names(20).flatMap((id, i) => often(id, i ? 8 : 0).slice(i ? 0 : 1));
+  const r = look(base, cand, { minCoverageRate: 0.5, maxSliceAccuracyDrop: 0.5 });
+  assert.equal(r.title, 'HOLD: one question clearly got worse');
+  assert.match(r.out, /q0: right 8 of 8 today, 0 of 8 now, 1 of 8 answers missing/);
+});
+
+test('a number that is missing is not called slow or expensive', () => {
+  const rows = (more) => names(20).flatMap((id) => often(id, 8, more));
+  assert.equal(look(rows({ latencyMs: 100 }), rows({ latencyMs: 9000 })).title, 'HOLD: it is too slow');
+  assert.equal(look(rows({ costUsd: 0.001 }), rows({ costUsd: 3 })).title, 'HOLD: it costs too much');
+  assert.equal(look(rows({ latencyMs: 100 }), rows({})).title, 'ESCALATE: its speed was not recorded for every answer');
+  assert.equal(look(rows({ costUsd: 0.001 }), rows({})).title, 'ESCALATE: its cost was not recorded for every answer');
+});
+
+test('a person is asked in words', () => {
+  const few = names(12).flatMap((id) => often(id, 8).slice(0, 3));
+  assert.deepEqual([look(few, few).title, look(few, few).also[0]], ['ESCALATE: about five answers to each question are needed to be sure', 'Nothing is broken, but a person has to look first.']);
+  const open = (label) => names(3).map((id, i) => ({ id, label: i ? 'same' : label }));
+  const r = look(open('old'), open('new'));
+  assert.equal(r.title, 'ESCALATE: one answer changed, and nobody has judged it');
+  assert.deepEqual(r.first, ['q0']);
+});

@@ -77,6 +77,7 @@ export function evaluateGate(replay, policyOverrides = {}) {
   }
   add('slice_regression', many ? 'Worst clear drop in one group' : 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`,
     !worst || -worst.delta <= policy.maxSliceAccuracyDrop + EPS);
+  if (worst) checks.at(-1).group = worst.name;
 
   const deltaLimit = `>= ${pct(policy.minAccuracyDelta)}`;
   if (many && replay.accuracyDelta !== null && policy.minAccuracyDelta <= 0) {

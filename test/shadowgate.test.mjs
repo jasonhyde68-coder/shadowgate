@@ -177,7 +177,7 @@ test('visual triage HTML renders verdict, checks, and trace diffs cleanly', () =
   const gate = evaluateGate(replay, sc.policy);
   const html = renderTriageHtml({ scenarioMeta: sc, replay, gate, candidateMode: 'regressed' });
 
-  assert.ok(html.includes('VERDICT: HOLD'));
+  assert.match(html, /<h1><span class="verdict v-hold">HOLD:<\/span> /);
   assert.ok(html.includes('WORLD_STATE_DISSONANCE'));
   assert.ok(html.includes('st-204'));
 });

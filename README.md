@@ -63,7 +63,7 @@ The score drops further this time, from 89.4% to 86.9%, and the answer is still 
    ```
 
    `label` is how the answer was judged, `expected` is how it should be, and `group` is a name for questions of the same kind.
-4. **Compare the two files** with the command above. Add `--report report.html` for a page with every question and every answer.
+4. **Compare the two files** with the command above. Add `--report report.html` for a page that says what got worse, shows those questions first, and every answer below.
 
 | Verdict | Meaning |
 |---|---|

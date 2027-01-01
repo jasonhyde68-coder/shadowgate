@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { capital, casesBehind, count, whyInWords } from './words.mjs';
 
 function esc(s) {
   return String(s ?? '')
@@ -9,9 +10,11 @@ function esc(s) {
     .replaceAll("'", '&#39;');
 }
 
-const num = (v, show) => (typeof v === 'number' && Number.isFinite(v) ? show(v) : 'not recorded');
+const num = (v, show) => (typeof v === 'number' && Number.isFinite(v) ? show(v) : null);
 const ms = (v) => num(v, (n) => `${n} ms`);
 const usd = (v) => num(v, (n) => `$${n.toFixed(4)}`);
+/** How many questions are opened above the checks. The rest follow below them. */
+const FIRST = 10;
 const pct = (v) => (v === null ? '?' : `${(v * 100).toFixed(1)}%`);
 
 function statusMeta(status) {
@@ -47,6 +50,8 @@ function statusMeta(status) {
   }
 }
 
+const known = (v) => v !== undefined && v !== null;
+
 /** The same command for somebody who reads the report later. Quoted, because a case name can hold anything. */
 const quoted = (v) => (/^[\w./:\\-]+$/.test(String(v)) ? String(v) : `"${String(v).replaceAll('"', '\\"')}"`);
 
@@ -74,83 +79,105 @@ const SCRIPT = `
     }
   `;
 
+/** One mark per answer, filled when it was right. Nothing to draw when nobody judged it, or for a single answer. */
+function marks(side) {
+  if (side.correct === null || side.of < 2 || side.of > 40) return '';
+  return `<div class="marks" aria-hidden="true">${'<i class="yes"></i>'.repeat(side.right)}${'<i></i>'.repeat(side.of - side.right)}</div>`;
+}
+
+function answerHtml(title, side) {
+  const more = [side.reason, side.trail?.length ? side.trail.map((t) => `${t.tier} (${t.label})`).join(' → ') : '', ms(side.latencyMs), usd(side.costUsd)].filter(Boolean);
+  return `<div>
+              <div class="k">${title}</div>
+              ${marks(side)}
+              <div class="v">${esc(side.says)}</div>
+              ${more.length ? `<div class="why">${more.map(esc).join(' · ')}</div>` : ''}
+            </div>`;
+}
+
 export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], labels = [], candidateMode = 'safe', interactive = false }) {
   const verdictCls = gate.verdict === 'SHIP' ? 'v-ship' : gate.verdict === 'HOLD' ? 'v-hold' : 'v-esc';
-  const deltaStr = replay.accuracyDelta === null ? 'no right answers recorded' : `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}`;
   const own = scenarioMeta.source;
 
+  const why = whyInWords(gate, replay);
+  const unsure = gate.checks.filter((c) => c.skipped).length;
+  const lower = replay.repeated?.lower || 0;
+  const more = [
+    ...(gate.verdict === 'ESCALATE' ? ['Nothing is broken, but a person has to look first.'] : []),
+    ...why.also.map((s) => `${capital(s)}.`),
+    ...(gate.verdict === 'SHIP' && lower ? [`${capital(count(lower, 'question'))} scored lower, but that can be chance.`] : []),
+    ...(gate.verdict === 'SHIP' && unsure ? [`${capital(count(unsure, 'check'))} could not be made, see below.`] : []),
+  ];
+
+  const behind = casesBehind(replay);
+  const top = new Map(behind.slice(0, FIRST).map(({ row, short }) => [row, short]));
+  const after = new Set([...behind.slice(FIRST).map(({ row }) => row), ...replay.rows.filter((r) => !top.has(r))]);
+
+  const limit = (s) => String(s).replace(/^<= /, 'at most ').replace(/^>= /, 'at least ');
+  const state = (c) => (c.skipped ? ['skip', 'not checked'] : c.ok ? ['ok', 'passed'] : c.blocker ? ['fail', 'failed'] : ['warn', 'look']);
+  const rank = { fail: 0, warn: 1, ok: 2, skip: 3 };
   const checksHtml = gate.checks
+    .map((c) => ({ c, s: state(c) }))
+    .sort((a, b) => rank[a.s[0]] - rank[b.s[0]])
     .map(
-      (c) =>
-        `<div class="gate-pill ${c.skipped ? 'skip' : c.ok ? 'ok' : c.blocker ? 'fail' : 'warn'}">
-          <span class="dot"></span>
-          <strong>${esc(c.label)}:</strong> ${c.skipped ? 'not checked, ' : ''}${esc(c.actual)} <span class="lim">(${esc(c.limit)})</span>
-        </div>`
+      ({ c, s }) =>
+        `<li class="${s[0]}"><span class="st">${s[1]}</span><strong>${esc(c.label)}</strong><span>${esc(c.actual)}</span><span class="lim">${esc(limit(c.limit))}</span></li>`
     )
     .join('');
 
-  const tierEntries = Object.entries(replay.candidate.tierCounts)
-    .map(([k, v]) => `<span class="tier-chip">${esc(k)}: <strong>${esc(v)}</strong></span>`)
-    .join('');
+  const tiers = Object.entries(replay.candidate.tierCounts);
+  const numbers = [
+    ['Questions', String(replay.totalEvents)],
+    ['Right answers', replay.baseline.accuracy === null && replay.candidate.accuracy === null ? null : `${pct(replay.baseline.accuracy)} → ${pct(replay.candidate.accuracy)}`],
+    [replay.repeated ? 'Clearly better' : 'Better', replay.counts.improved ? String(replay.counts.improved) : null],
+    ['Human corrections', replay.lockedFixturesCount ? `${replay.lockedFixturesCount - replay.counts.fixture_regressed} of ${replay.lockedFixturesCount} hold` : null],
+    ['Speed, 95 of 100', ms(replay.candidate.p95LatencyMs)],
+    ['Cost per 1,000', num(replay.candidate.costPer1kUsd, (n) => `$${n.toFixed(2)}`), replay.costSavingsVsFrontierPct === null ? '' : `${replay.costSavingsVsFrontierPct}% less than $${replay.frontierUnitCostUsd} for every question${own ? '' : ' (made-up price)'}`],
+  ].filter(([, v]) => v !== null);
 
-  const rowsHtml = replay.rows
-    .map((r) => {
-      const meta = statusMeta(r.status);
-      const trailStr =
-        r.candidate.trail && r.candidate.trail.length
-          ? r.candidate.trail.map((t) => `${t.tier}(${t.label})`).join(' -> ')
-          : `${r.candidate.tierUsed}(${r.candidate.label})`;
-      const violHtml = r.candidate.violations.length
-        ? `<div class="viol-box">${r.candidate.violations
-            .map((v) => `<strong>${esc(v.code)}:</strong> ${esc(v.message)}`)
-            .join('<br>')}</div>`
-        : '';
-      const lockBadge = r.isLockedFixture ? '<span class="lock-badge">CORRECTED</span>' : '';
-      const options = [...new Set([...labels].map(String))]
-        .sort()
-        .map((l) => `<option${l === String(r.expected ?? '') ? ' selected' : ''}>${esc(l)}</option>`)
-        .join('');
-      const command = own
-        ? `node bin/shadowgate.mjs override --baseline ${quoted(own.baseline)} --scenario ${quoted(replay.scenario)}${own.fixtures ? ` --fixtures ${quoted(own.fixtures)}` : ''} --id ${quoted(r.id)} --expect`
-        : `node bin/shadowgate.mjs override --scenario ${quoted(replay.scenario)} --id ${quoted(r.id)} --expect`;
-      const overrideAction = interactive
-        ? `<div class="override-bar" data-id="${esc(r.id)}">
+  const card = (r, what) => {
+    const meta = statusMeta(r.status);
+    const violHtml = r.candidate.violations.length
+      ? `<div class="viol-box">${r.candidate.violations
+          .map((v) => `<strong>${esc(v.code)}:</strong> ${esc(v.message)}`)
+          .join('<br>')}</div>`
+      : '';
+    const options = [...new Set([...labels].map(String))]
+      .sort()
+      .map((l) => `<option${l === String(r.expected ?? '') ? ' selected' : ''}>${esc(l)}</option>`)
+      .join('');
+    const command = own
+      ? `node bin/shadowgate.mjs override --baseline ${quoted(own.baseline)} --scenario ${quoted(replay.scenario)}${own.fixtures ? ` --fixtures ${quoted(own.fixtures)}` : ''} --id ${quoted(r.id)} --expect`
+      : `node bin/shadowgate.mjs override --scenario ${quoted(replay.scenario)} --id ${quoted(r.id)} --expect`;
+    const overrideAction = interactive
+      ? `<div class="override-bar" data-id="${esc(r.id)}">
             <label>Right answer <select class="ov-input">${options}</select></label>
             <button type="button" class="ov-btn">Lock</button>
             ${r.isLockedFixture ? '<button type="button" class="ov-undo">Take back</button>' : ''}
             <span class="ov-say" role="status"></span>
           </div>`
-        : `<div class="cli-hint">Lock the right answer: <code>${esc(command)} &lt;answer&gt;</code></div>`;
+      : `<details class="cli-hint"><summary>Lock the right answer</summary><code>${esc(command)} &lt;answer&gt;</code></details>`;
 
-      return `<details class="trace-card ${meta.cls}" ${['agreed_pass', 'unlabelled_same', 'locked_pass', 'improved', 'varies'].includes(r.status) ? '' : 'open'}>
+    return `<details class="trace-card ${meta.cls}"${what ? ' open' : ''}>
         <summary class="trace-head">
-          <span class="trace-id">${esc(r.id)}</span>
-          <span class="trace-sum">${esc(r.summary)} ${lockBadge}</span>
-          <span class="trace-diff">
-            <span class="lbl-base">${esc(r.baseline.says)}</span>
-            <span class="arr">&rarr;</span>
-            <span class="lbl-cand">${esc(r.candidate.says)}</span>
-          </span>
+          <span class="name"><span class="trace-id">${esc(r.id)}</span>${r.summary === r.id ? '' : ` <span class="trace-sum">${esc(r.summary)}</span>`}${r.isLockedFixture ? ' <span class="lock-badge">CORRECTED</span>' : ''}${what ? `<span class="what">${esc(what)}</span>` : ''}</span>
+          ${what ? '' : `<span class="trace-diff">${esc(r.baseline.says)} <span class="arr">&rarr;</span> <b>${esc(r.candidate.says)}</b></span>`}
           <span class="st-pill ${meta.cls}">${meta.label}</span>
         </summary>
         <div class="trace-body">
           ${violHtml}
           <div class="trace-grid">
-            <div>
-              <div class="k">Baseline (${esc(r.baseline.tierUsed)})</div>
-              <div class="v">${esc(r.baseline.reason || r.baseline.label)} · ${ms(r.baseline.latencyMs)} · ${usd(r.baseline.costUsd)}</div>
-            </div>
-            <div>
-              <div class="k">Candidate Trail (${esc(r.candidate.tierUsed)})</div>
-              <div class="v">${esc(trailStr)} · ${ms(r.candidate.latencyMs)} · ${usd(r.candidate.costUsd)}</div>
-            </div>
+            ${answerHtml('Today', r.baseline)}
+            ${answerHtml('New version', r.candidate)}
           </div>
-          <div class="trace-reason"><strong>Candidate rationale:</strong> ${esc(r.candidate.reason || '—')}</div>
+          ${known(r.expected) ? `<div class="right">Right answer: <b>${esc(r.expected)}</b></div>` : ''}
           ${overrideAction}
         </div>
       </details>`;
-    })
-    .join('');
+  };
+  const section = (title, rows) => (rows.length ? `<h2>${title}</h2><div class="traces">${rows.join('')}</div>` : '');
+  const topHtml = section(gate.verdict === 'SHIP' ? 'Within your limits, but worth a look' : 'Look at these first', [...top].map(([r, what]) => card(r, what)));
+  const restHtml = section(top.size ? `The other ${after.size === 1 ? 'question' : `${after.size} questions`}` : 'All questions', [...after].map((r) => card(r)));
 
   const modeSwitcher = interactive && !own
     ? `<div class="controls">
@@ -164,7 +191,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
           <option value="regressed" ${candidateMode === 'regressed' ? 'selected' : ''}>Candidate: Unchecked Aggressive Model (HOLD)</option>
         </select>
       </div>`
-    : `<div class="mode-tag">CANDIDATE: ${esc(candidateMode.toUpperCase())}</div>`;
+    : `<div class="mode-tag">${esc(own ? String(scenarioMeta.title).replace(' -> ', ' → ') : `${scenarioMeta.title} · ${candidateMode}`)}</div>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -172,7 +199,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; ${interactive ? `script-src 'sha256-${createHash('sha256').update(SCRIPT).digest('base64')}'; connect-src 'self'; ` : ''}base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ShadowGate · ${esc(scenarioMeta.title)}</title>
+  <title>${esc(gate.verdict)} · ${esc(scenarioMeta.title)} · ShadowGate</title>
   <style>
     :root {
       --bg: #f6f2e9;
@@ -197,71 +224,53 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;
       padding-bottom: 1.1rem; border-bottom: 1px solid var(--line); margin-bottom: 1.35rem;
     }
-    .brand { display: flex; align-items: baseline; gap: 0.75rem; }
-    .brand h1 { font-family: var(--serif); font-size: 1.6rem; font-weight: 500; margin: 0; }
-    .brand .sub { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
-    .verdict {
-      font-family: var(--mono); font-size: 0.84rem; font-weight: 600; letter-spacing: 0.08em;
-      padding: 0.4rem 0.9rem; border-radius: 999px; border: 1px solid transparent;
-    }
-    .v-ship { background: var(--sage); color: #f6f2e9; }
-    .v-hold { background: var(--terra); color: #fffdf8; }
-    .v-esc { background: var(--amber); color: #fffdf8; }
+    .brand { font-family: var(--serif); font-size: 1.25rem; }
+    h1 { font-family: var(--serif); font-size: 2.3rem; font-weight: 500; line-height: 1.2; margin: 0 0 0.6rem; text-wrap: balance; }
+    .verdict { font-weight: 700; }
+    .v-ship { color: var(--sage); }
+    .v-hold { color: var(--terra); }
+    .v-esc { color: var(--amber); }
+    .also { font-size: 1.05rem; max-width: 62ch; margin: 0 0 0.3rem; }
+    h2 { font-family: var(--serif); font-size: 1.3rem; font-weight: 500; margin: 2rem 0 0.7rem; }
     .controls { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .controls select {
       font-family: var(--mono); font-size: 0.8rem; padding: 0.42rem 0.7rem;
       border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
     }
     .mode-tag { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
-    .sc-meta { margin-bottom: 1.15rem; }
-    .sc-meta h2 { font-family: var(--serif); font-size: 1.85rem; font-weight: 500; margin: 0 0 0.25rem; }
-    .sc-meta p { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); margin: 0; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin-bottom: 1.1rem; }
-    .kpi {
-      background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.85rem 1rem;
-    }
-    .kpi .k { font-family: var(--mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
-    .kpi .v { font-family: var(--mono); font-size: 1.25rem; font-weight: 600; margin: 0.25rem 0 0.15rem; }
-    .kpi .d { font-size: 0.8rem; color: var(--muted); }
-    .gate-strip {
-      display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.1rem;
-      padding: 0.85rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    }
-    .gate-pill {
-      display: inline-flex; align-items: center; gap: 0.4rem;
-      font-family: var(--mono); font-size: 0.8rem; padding: 0.28rem 0.65rem; border-radius: 999px;
-      border: 1px solid var(--line);
-    }
-    .gate-pill .dot { width: 7px; height: 7px; border-radius: 50%; }
-    .gate-pill.ok { background: var(--sage-bg); border-color: rgba(36, 71, 52, 0.28); color: var(--sage); }
-    .gate-pill.ok .dot { background: var(--sage); }
-    .gate-pill.fail { background: var(--terra-bg); border-color: rgba(181, 84, 44, 0.35); color: var(--terra); }
-    .gate-pill.fail .dot { background: var(--terra); }
-    .gate-pill.warn { background: var(--amber-bg); border-color: rgba(138, 90, 20, 0.4); color: var(--amber); }
-    .gate-pill.warn .dot { background: var(--amber); }
-    .gate-pill.skip { border-style: dashed; color: var(--muted); }
-    .gate-pill.skip .dot { border: 1px solid var(--muted); }
+    .numbers { display: flex; flex-wrap: wrap; gap: 1rem 2.6rem; margin: 1.9rem 0 0; padding: 1rem 0; border: solid var(--line); border-width: 1px 0; }
+    .numbers dt { font-size: 0.85rem; color: var(--muted); }
+    .numbers dd { margin: 0; font-size: 1.2rem; font-weight: 600; }
+    .numbers .d { font-size: 0.8rem; font-weight: 400; color: var(--muted); max-width: 16rem; }
+    .checks { list-style: none; margin: 0 0 1rem; padding: 0; font-size: 0.9rem; }
+    .checks li { display: grid; grid-template-columns: 6.5rem 1.2fr 1.4fr 1fr; gap: 0.9rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+    .checks strong { font-weight: 500; }
+    .checks .st { font-weight: 600; }
+    .checks .ok .st { color: var(--sage); }
+    .checks .fail .st { color: var(--terra); }
+    .checks .warn .st { color: var(--amber); }
+    .checks .lim, .checks .skip, .checks .skip .st { color: var(--muted); font-weight: 400; }
     .notes { margin: 0 0 1.1rem; padding-left: 1.2rem; font-size: 0.85rem; }
-    .tiers-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin-bottom: 1.1rem; font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
-    .tier-chip { background: rgba(255,255,255,0.7); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.55rem; color: var(--ink); }
+    .tiers { font-size: 0.85rem; color: var(--muted); }
     .traces { display: grid; gap: 0.6rem; }
     .trace-card { background: var(--card); border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
     .trace-card.st-bad { border-color: rgba(181, 84, 44, 0.45); }
     .trace-card.st-good { border-color: rgba(36, 71, 52, 0.38); }
     .trace-head {
       list-style: none; cursor: pointer; padding: 0.8rem 1rem;
-      display: grid; grid-template-columns: 74px 1fr auto 170px; gap: 0.85rem; align-items: center;
+      display: flex; gap: 0.85rem; align-items: center;
       font-size: 0.88rem;
     }
     .trace-head::-webkit-details-marker { display: none; }
-    .trace-id { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
-    .trace-sum { font-weight: 500; }
-    .trace-diff { font-family: var(--mono); font-size: 0.8rem; max-width: 24rem; }
-    .lbl-base { color: var(--muted); }
-    .arr { margin: 0 0.3rem; color: var(--muted); }
-    .lbl-cand { font-weight: 600; color: var(--ink); }
+    .name { flex: 1; }
+    .trace-id { font-weight: 600; }
+    .trace-sum { color: var(--muted); }
+    .what { display: block; font-size: 1rem; margin-top: 0.15rem; }
+    .trace-diff { font-size: 0.85rem; color: var(--muted); max-width: 24rem; }
+    .trace-diff b { color: var(--ink); font-weight: 600; }
+    .arr { margin: 0 0.2rem; }
     .st-pill {
-      font-family: var(--mono); font-size: 0.8rem; font-weight: 600; text-align: center;
+      flex: 0 0 11.5rem; font-family: var(--mono); font-size: 0.8rem; font-weight: 600; text-align: center;
       padding: 0.22rem 0.5rem; border-radius: 999px; letter-spacing: 0.05em;
     }
     .st-pill.st-good { background: var(--sage-bg); color: var(--sage); }
@@ -278,11 +287,16 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
       border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.65rem; font-family: var(--mono); font-size: 0.8rem;
     }
     .trace-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 0.55rem; }
-    .trace-grid .k { font-family: var(--mono); font-size: 0.8rem; text-transform: uppercase; color: var(--muted); margin-bottom: 0.15rem; }
-    .trace-grid .v { font-family: var(--mono); font-size: 0.8rem; }
-    .trace-reason { color: #2f3b33; margin-bottom: 0.6rem; }
-    .cli-hint { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
-    .cli-hint code { background: rgba(20,29,23,0.07); padding: 0.14rem 0.35rem; border-radius: 4px; color: var(--ink); }
+    .trace-grid .k { font-weight: 600; margin-bottom: 0.25rem; }
+    .marks { display: flex; gap: 3px; margin-bottom: 0.3rem; }
+    .marks i { flex: 0 1 1.1rem; height: 0.8rem; border-radius: 2px; border: 1.5px solid var(--terra); }
+    .marks .yes { background: var(--sage); border-color: var(--sage); }
+    .why { color: var(--muted); }
+    .right { margin-bottom: 0.55rem; }
+    .cli-hint { color: var(--muted); }
+    .cli-hint summary { cursor: pointer; }
+    .cli-hint code { display: block; margin-top: 0.35rem; font-family: var(--mono); font-size: 0.8rem; background: rgba(20,29,23,0.07); padding: 0.4rem 0.6rem; border-radius: 4px; color: var(--ink); }
+    footer { margin-top: 2rem; font-size: 0.8rem; color: var(--muted); }
     .override-bar { flex-wrap: wrap; display: flex; gap: 0.5rem; align-items: center; }
     .ov-input {
       font-family: var(--mono); font-size: 0.8rem; padding: 0.32rem 0.55rem; border-radius: 6px;
@@ -296,58 +310,35 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .ov-say { color: var(--terra); }
     select { max-width: 100%; }
     header > div, .controls { min-width: 0; max-width: 100%; }
-    .trace-sum, .trace-id, .trace-diff, .trace-grid .v, .trace-reason, .cli-hint code, .sc-meta h2, .viol-box { overflow-wrap: anywhere; min-width: 0; }
+    .name, .trace-diff, .trace-grid > div, .right, .cli-hint code, .viol-box, .checks li > *, .mode-tag, h1, .also, .notes, footer { overflow-wrap: anywhere; min-width: 0; }
     @media (max-width: 820px) {
-      .kpi-grid, .trace-grid { grid-template-columns: 1fr 1fr; }
-      .trace-head { grid-template-columns: 64px 1fr; }
+      h1 { font-size: 1.75rem; }
+      .trace-head { flex-direction: column; align-items: flex-start; gap: 0.45rem; }
+      .st-pill { flex-basis: auto; }
+      .checks li { grid-template-columns: 5.5rem 1fr; gap: 0.1rem 0.9rem; }
+      .checks li > :nth-child(n + 3) { grid-column: 2; }
     }
   </style>
 </head>
 <body data-scenario="${esc(replay.scenario)}">
   <div class="wrap">
     <header>
-      <div class="brand">
-        <h1>ShadowGate</h1>
-        <span class="sub">Shadow-Eval · Tiered Escalation · CI Rollout Gate</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
-        ${modeSwitcher}
-        <span class="verdict ${verdictCls}">VERDICT: ${esc(gate.verdict)}</span>
-      </div>
+      <div class="brand">ShadowGate</div>
+      ${modeSwitcher}
     </header>
 
-    <div class="sc-meta">
-      <h2>${esc(scenarioMeta.title)}</h2>
-      <p>${esc(scenarioMeta.reference)} · ${replay.totalEvents} cases · ${replay.lockedFixturesCount} human corrections</p>
-    </div>
+    <h1><span class="verdict ${verdictCls}">${esc(gate.verdict)}:</span> ${esc(why.first)}</h1>
+    ${more.map((s) => `<p class="also">${esc(s)}</p>`).join('\n    ')}
+    ${topHtml}
 
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="k">Right answers, today &rarr; new</div>
-        <div class="v">${pct(replay.baseline.accuracy)} &rarr; ${pct(replay.candidate.accuracy)}</div>
-        <div class="d">${deltaStr} · ${replay.counts.improved} better</div>
-      </div>
-      <div class="kpi">
-        <div class="k">Problems</div>
-        <div class="v">${replay.rows.filter((x) => statusMeta(x.status).cls === 'st-bad').length}</div>
-        <div class="d">${replay.counts.got_worse} worse · ${replay.candidate.invariantViolations} rules broken · ${replay.counts.missing_candidate} missing</div>
-      </div>
-      <div class="kpi">
-        <div class="k">Speed</div>
-        <div class="v">${ms(replay.candidate.p95LatencyMs)}</div>
-        <div class="d">95 of 100 cases · half: ${ms(replay.candidate.p50LatencyMs)}</div>
-      </div>
-      <div class="kpi">
-        <div class="k">Cost per 1,000 cases</div>
-        <div class="v">${num(replay.candidate.costPer1kUsd, (n) => `$${n.toFixed(2)}`)}</div>
-        <div class="d">${replay.costSavingsVsFrontierPct === null ? '' : `${replay.costSavingsVsFrontierPct}% less than $${replay.frontierUnitCostUsd} for every case${own ? '' : ' (made-up price)'}`}</div>
-      </div>
-    </div>
+    <dl class="numbers">${numbers.map(([k, v, d]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd>${d ? `<dd class="d">${esc(d)}</dd>` : ''}</div>`).join('')}</dl>
 
-    <div class="gate-strip">${checksHtml}</div>
+    <h2>What was checked</h2>
+    <ul class="checks">${checksHtml}</ul>
     ${notes.length ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-    <div class="tiers-bar"><span>Answered by:</span> ${tierEntries}</div>
-    <div class="traces">${rowsHtml}</div>
+    ${tiers.some(([t]) => t !== 'candidate') ? `<p class="tiers">Answered by: ${tiers.map(([k, v]) => `${esc(k)} ${esc(v)}`).join(', ')}</p>` : ''}
+    ${restHtml}
+    <footer>${esc(scenarioMeta.reference)} · made ${esc(String(replay.generatedAt).slice(0, 16).replace('T', ' '))} UTC</footer>
   </div>
   ${interactive ? `<script>${SCRIPT}</script>` : ''}
 </body>
