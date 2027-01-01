@@ -48,7 +48,7 @@ node bin/shadowgate.mjs diff --baseline examples/model-swap/today.jsonl --candid
 
 The score drops further this time, from 89.4% to 86.9%, and the answer is still **SHIP**. Nothing clearly got worse: the same model just answers a little differently each time.
 
-**How it tells the two apart:** it works out how often mixing up the recorded answers between the two versions would look this bad by luck. Only when that is rare does a drop count. That is a permutation test for each question, each group and the whole, corrected for how many there are. The limits are set so that luck alone holds a version where nothing really changed in at most 1 of 20 comparisons.
+**How it tells the two apart:** it works out how often mixing up the recorded answers between the two versions would look this bad by luck. Only when that is rare does a drop count. That is a permutation test for each question, each group and the whole, corrected for how many there are. With independent answers collected the same way, the default accuracy checks together aim to hold an unchanged version by chance at most once in 20 comparisons.
 
 [How the test was done, and what is weak about it](examples/model-swap/README.md)
 
@@ -64,12 +64,12 @@ The score drops further this time, from 89.4% to 86.9%, and the answer is still 
    ```
 
    Two made-up lines: a right answer and a wrong one. `label` is how the answer was judged, in any word you like, and `expected` is how it should be. A label that differs from it counts as wrong. `group` is a name for questions of the same kind. `question` and `answer` are only there for you: the report shows them.
-4. **Compare the two files** with the command above. Add `--report report.html` for a page that says what got worse, shows those questions first, and every answer below.
+4. **Compare the two files** with the command above. Add `--report report.html` for a page that says what got worse, opens up to ten questions for review first, and lists the rest below. It shows each distinct answer with its label once per version for each question.
 
 | Verdict | Meaning |
 |---|---|
 | `SHIP` | Everything that could be checked has passed. What could not be checked is listed |
-| `ESCALATE` | No limit was broken, but a person has to look first: too few answers to be sure, or a changed answer that nobody has judged |
+| `ESCALATE` | A person needs to review the change. For example, there may be too few answers, a changed label nobody has judged, or a broken soft rule |
 | `HOLD` | Something clearly got worse, or a limit was broken |
 
 Only `SHIP` ends with exit code 0, so it can stop a release by itself. It runs on your computer and sends nothing anywhere.

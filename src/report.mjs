@@ -87,9 +87,12 @@ function marks(side) {
 
 /** What was said, each different answer once, the wrong ones first. */
 function saidHtml(side) {
-  const said = new Map(side.answers.filter((a) => a.reason && !a.missing).sort((a, b) => (a.correct === false ? 0 : 1) - (b.correct === false ? 0 : 1)).map((a) => [`${a.label}\n${a.reason}`, a]));
-  const all = [...said.values()].map((a) => `<li><b>${esc(a.label)}</b> ${esc(a.reason)}</li>`);
-  return all.length ? `<ul class="said">${all.slice(0, FIRST).join('')}${all.length > FIRST ? `<li>and ${all.length - FIRST} more</li>` : ''}</ul>` : '';
+  const said = new Map();
+  for (const a of side.answers) {
+    if (a.reason && !a.missing) said.set(JSON.stringify([a.label, a.reason]), a);
+  }
+  const all = [...said.values()].sort((a, b) => Number(b.correct === false) - Number(a.correct === false)).map((a) => `<li><b>${esc(a.label)}</b> ${esc(a.reason)}</li>`);
+  return all.length ? `<ul class="said">${all.join('')}</ul>` : '';
 }
 
 function answerHtml(title, side) {
@@ -116,7 +119,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
 
   const more = [
     ...(gate.verdict === 'ESCALATE' ? ['A person has to look at this before it goes out.'] : []),
-    ...(gate.checks.some((c) => c.id === 'enough_answers' && !c.ok) ? [`About ${count(replay.repeated.blind.needed, 'answer')} to each question would show it.`] : []),
+    ...(gate.checks.some((c) => c.id === 'enough_answers' && !c.ok) ? [`About ${count(replay.repeated.blind.needed, 'answer')} per question may be needed to spot a complete failure.`] : []),
     ...why.also.map((s) => `${capital(s)}.`),
     ...(lower.length ? [`${capital(count(lower.length, top.size ? 'more question' : 'question'))} scored lower, but that can be chance.`] : []),
     ...(gate.verdict === 'SHIP' && !replay.repeated ? ['Each question was asked only once. If the answers vary, a fault can slip through.'] : []),
@@ -303,6 +306,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .marks .yes { background: var(--sage); border-color: var(--sage); }
     .why { color: var(--muted); }
     .said { margin: 0.35rem 0; padding-left: 1.1rem; }
+    .said li, .trace-sum, .why { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
     .said b { font-family: var(--mono); font-size: 0.75rem; font-weight: 600; }
     .right { margin-bottom: 0.55rem; }
     .cli-hint { color: var(--muted); }
