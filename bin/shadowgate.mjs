@@ -109,7 +109,7 @@ function printSummary({ sc, replay, gate, notes, name }) {
       (replay.accuracyDelta === null ? ' (no right answers recorded)' : ` (${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}, ${c.judged} of ${replay.totalEvents} cases have a right answer)`)
   );
   console.log(
-    `  Diff:      improved=${replay.counts.improved}, regressed=${replay.counts.regressed}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
+    `  Diff:      better=${replay.counts.improved}, worse=${replay.counts.got_worse}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
   );
   console.log(`  Locked:    ${replay.lockedFixturesCount} human corrections checked, ${replay.counts.fixture_regressed} broken`);
   console.log(
@@ -135,9 +135,10 @@ function serve(flags, fixturesPath, fixturesRequired) {
   const port = Number(flags.port ?? 4310);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be a number from 1 to 65535');
   const own = Boolean(flags.baseline || flags.candidate);
-  // A named file that is not there is a typo when the page starts. Later it may be empty because the last correction was taken back.
-  const view = (scenario, mode, strict = false) => (own ? runOwnData(flags, fixturesPath, strict && fixturesRequired) : runScenario(scenario, mode, fixturesPath, strict && fixturesRequired));
-  view('fraud-radar', 'regressed', true);
+  // A check needs its corrections file. This page may also start a new one, and says so.
+  const view = (scenario, mode, strict = false) => (own ? runOwnData(flags, fixturesPath, strict) : runScenario(scenario, mode, fixturesPath, strict));
+  view('fraud-radar', 'regressed', fixturesRequired && own && fs.existsSync(fixturesPath));
+  if (fixturesRequired && !fs.existsSync(fixturesPath)) console.log(`No corrections yet. The first one starts ${fixturesPath}`);
 
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const reply = (res, code, type, body) => {

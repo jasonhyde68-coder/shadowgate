@@ -187,7 +187,11 @@ export function runShadowReplay({
     costSavingsVsFrontierPct: canCompareCost ? Number((((allFrontier - candidate.totalCostUsd) / allFrontier) * 100).toFixed(1)) : null,
     stats: { pairedRegressions, pairedImprovements, mcnemar: mcnemarTest(pairedRegressions, pairedImprovements) },
     slices: computeSlices(rows, sliceField),
-    counts: Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),
+    counts: {
+      ...Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),
+      // Right before and wrong now, also when a broken rule is why. Cases without an answer count under missing.
+      got_worse: rows.filter((r) => r.status === 'fixture_regressed' || (r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
+    },
     baseline,
     candidate,
     rows,

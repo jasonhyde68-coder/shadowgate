@@ -353,7 +353,7 @@ export function runAllExperiments() {
     results.push({
       id, name, expectedVerdict: 'SHIP', naiveVerdict: naive, shadowGateVerdict: verdict,
       caughtByNaive: naive === 'SHIP', caughtByShadowGate: verdict === 'SHIP',
-      evidence: `${(replay.baseline.accuracy * 100).toFixed(1)}% -> ${(replay.candidate.accuracy * 100).toFixed(1)}% right, ${replay.counts.regressed} worse`,
+      evidence: `${(replay.baseline.accuracy * 100).toFixed(1)}% -> ${(replay.candidate.accuracy * 100).toFixed(1)}% right, ${replay.counts.got_worse} worse`,
     });
   };
   const plain = Array.from({ length: 200 }, (_, i) => ({ id: `c-${i}`, stakes: 'normal', amountUsd: 50, expected: 'APPROVE' }));

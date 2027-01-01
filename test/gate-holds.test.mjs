@@ -96,6 +96,14 @@ test('changed answers without a right answer go to a person, and are not counted
   assert.equal(diff(base, base).verdict, 'SHIP');
 });
 
+test('a case that got worse counts as worse, also when a broken rule is why', () => {
+  const base = lines(rows(20, (i) => (i < 2 ? { label: i ? 'BLOCK' : 'APPROVE', expected: 'BLOCK', event: { amountUsd: 5000 } } : {})));
+  const cand = lines(rows(20, (i) => (i < 2 ? { label: i ? 'APPROVE' : 'BLOCK', event: undefined } : {})));
+  const r = diff(base, cand, '--rules', file([BIG]), '--policy', file({ maxInvariantViolations: 5 }));
+  assert.equal(r.verdict, 'HOLD');
+  assert.match(r.out, /Cases that got worse: got 1/);
+});
+
 test('a version cannot report itself free of broken rules', () => {
   const replay = runShadowReplay({
     events: [{ id: 'a', expected: 'APPROVE', amountUsd: 5000 }],
@@ -237,10 +245,10 @@ test('nothing in a data file can run as code in the report', () => {
 test('the page saves only for itself, only known answers, and can take one back', async () => {
   const home = fs.mkdtempSync(path.join(dir, 'page-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const server = spawn(process.execPath, [CLI, 'ui', '--port', String(port)], { cwd: home });
+  const server = spawn(process.execPath, [CLI, 'ui', '--port', String(port), '--fixtures', 'fixtures/overrides.jsonl'], { cwd: home });
   try {
     await new Promise((resolve, reject) => {
-      server.stdout.once('data', resolve);
+      server.stdout.on('data', (d) => String(d).includes('http://') && resolve());
       server.once('exit', () => reject(new Error('the page did not start')));
     });
     const at = `http://127.0.0.1:${port}`;

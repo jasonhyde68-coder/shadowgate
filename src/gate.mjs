@@ -59,8 +59,7 @@ export function evaluateGate(replay, policyOverrides = {}) {
   add('invariant_violations', 'Hard rules broken', candidate.invariantViolations, `<= ${policy.maxInvariantViolations}`,
     candidate.invariantViolations <= policy.maxInvariantViolations);
 
-  const worse = counts.regressed + counts.fixture_regressed;
-  add('baseline_regressions', 'Cases that got worse', worse, `<= ${policy.maxRegressions}`, worse <= policy.maxRegressions);
+  add('baseline_regressions', 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
 
   let worst = null;
   for (const [name, s] of Object.entries(replay.slices || {})) {

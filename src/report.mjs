@@ -291,6 +291,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .ov-undo { font-family: var(--mono); font-size: 0.8rem; padding: 0.36rem 0.75rem; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; }
     .ov-say { color: var(--terra); }
     select { max-width: 100%; }
+    header > div, .controls { min-width: 0; max-width: 100%; }
     .trace-sum, .trace-id, .trace-grid .v, .trace-reason, .cli-hint code, .sc-meta h2, .viol-box { overflow-wrap: anywhere; min-width: 0; }
     @media (max-width: 820px) {
       .kpi-grid, .trace-grid { grid-template-columns: 1fr 1fr; }
@@ -325,7 +326,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
       <div class="kpi">
         <div class="k">Problems</div>
         <div class="v">${replay.rows.filter((x) => statusMeta(x.status).cls === 'st-bad').length}</div>
-        <div class="d">${replay.counts.regressed + replay.counts.fixture_regressed} worse · ${replay.candidate.invariantViolations} rules broken · ${replay.counts.missing_candidate} missing</div>
+        <div class="d">${replay.counts.got_worse} worse · ${replay.candidate.invariantViolations} rules broken · ${replay.counts.missing_candidate} missing</div>
       </div>
       <div class="kpi">
         <div class="k">Speed</div>
