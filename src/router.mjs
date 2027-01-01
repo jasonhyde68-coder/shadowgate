@@ -4,7 +4,6 @@ import { runInvariants } from './invariants.mjs';
  * Tiered Escalation Router:
  *   heuristic (fast, ~$0) -> fast_model -> frontier_model -> human_review
  *
- * Mirrors real-world routing across DoorDash, LinkedIn, Netflix, Stitch Fix, and Airbnb:
  * handle clear cases cheaply, escalate uncertain/high-stakes/dissonant cases cleanly.
  */
 export function runTieredRoute(event, tiers, invariants = []) {

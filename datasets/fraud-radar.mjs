@@ -3,7 +3,7 @@ import { runTieredRoute } from '../src/router.mjs';
 
 /**
  * Scenario 1: Payment Fraud Triage
- * Modeled on Stripe Radar (#1), Uber RADAR (#112), and PayPal Shadow Platform (#193).
+ * Made-up cases, rules, costs and speeds. No real model is called.
  */
 export const FRAUD_EVENTS = [
   {
@@ -268,7 +268,7 @@ export function candidateFraudRegressed(e) {
 export const fraudRadarScenario = {
   id: 'fraud-radar',
   title: 'Payment Fraud Triage',
-  reference: 'Stripe Radar (#1) · Uber RADAR (#112) · PayPal Shadow CI (#193)',
+  reference: 'made-up example: should a payment be approved, blocked or reviewed?',
   events: FRAUD_EVENTS,
   invariants: FRAUD_INVARIANTS,
   baselineRunner: baselineFraudRunner,

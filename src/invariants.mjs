@@ -1,7 +1,7 @@
 /**
  * Domain invariants & world-state dissonance checks.
- * Inspired by production ML guardrails (Stripe Radar, Swiggy dissonance,
- * Instacart availability, DoorDash store-open, Honeycomb/Microsoft incident safety).
+ * These are the rules of the built-in examples. For your own data, write rules as JSON (src/jsonl.mjs):
+ * those stop at a missing field, these do not.
  */
 
 export function runInvariants(event, decision, invariants = []) {

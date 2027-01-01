@@ -2,256 +2,280 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { SCENARIOS, getScenario } from '../datasets/index.mjs';
+import { SCENARIOS, getScenario, scenarioLabels } from '../datasets/index.mjs';
 import { runShadowReplay } from '../src/replay.mjs';
 import { evaluateGate } from '../src/gate.mjs';
-import { loadFixtures, createFixtureFromOverride, saveFixture } from '../src/fixtures.mjs';
+import { loadFixtures, createFixtureFromOverride, saveFixture, removeFixture, knownLabel } from '../src/fixtures.mjs';
 import { renderTriageHtml } from '../src/report.mjs';
-import { runJsonlDiff } from '../src/jsonl.mjs';
+import { loadJsonl, recordedCase, runJsonlDiff } from '../src/jsonl.mjs';
 
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const DEFAULT_FIXTURES_PATH = path.resolve(process.cwd(), 'fixtures', 'overrides.jsonl');
+const OWN_DATA = ['baseline', 'candidate', 'rules', 'policy', 'fixtures', 'scenario', 'frontier-cost'];
 
+/** What each command understands. true: stands alone. false: needs a value. */
+const COMMANDS = {
+  demo: {},
+  diff: { ...Object.fromEntries(OWN_DATA.map((k) => [k, false])), report: false, json: true },
+  check: { scenario: false, mode: false, fixtures: false, json: true },
+  report: { scenario: false, mode: false, fixtures: false, out: false },
+  override: { scenario: false, id: false, expect: false, rationale: false, fixtures: false, baseline: false, candidate: false, 'new-label': true, remove: true },
+  ui: { ...Object.fromEntries(OWN_DATA.map((k) => [k, false])), port: false },
+};
+
+const USAGE = `shadowgate ${VERSION}
+
+  diff      --baseline <old.jsonl> --candidate <new.jsonl> [--rules r.json] [--policy p.json]
+            [--fixtures corrections.jsonl] [--scenario <name>] [--frontier-cost <usd>] [--report out.html] [--json]
+  override  --baseline <old.jsonl> --id <case> --expect <answer> [--candidate <new.jsonl>] [--new-label]
+            [--rationale "..."] [--scenario <name>] [--fixtures corrections.jsonl]
+  override  --remove --id <case> [--scenario <name>] [--fixtures corrections.jsonl]
+  ui        [--baseline <old.jsonl> --candidate <new.jsonl> ...] [--port 4310]
+  demo | check | report     the built-in made-up examples: --scenario <name> --mode safe|regressed
+
+Exit code: 0 SHIP, 1 HOLD or ESCALATE, 2 could not be checked.`;
+
+/** A mistyped option stops the run. Ignoring it would mean a check that quietly did not happen. */
 function parseArgs(argv) {
   const cmd = argv[2] || 'demo';
+  if (!Object.hasOwn(COMMANDS, cmd)) throw new Error(`Unknown command "${cmd}".\n\n${USAGE}`);
   const flags = {};
   for (let i = 3; i < argv.length; i++) {
-    const tok = argv[i];
-    if (tok.startsWith('--')) {
-      const key = tok.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
-        flags[key] = true;
-      } else {
-        flags[key] = next;
-        i++;
-      }
+    const key = argv[i].startsWith('--') ? argv[i].slice(2) : null;
+    if (!key || !Object.hasOwn(COMMANDS[cmd], key)) throw new Error(`"${argv[i]}" is not an option of ${cmd}.\n\n${USAGE}`);
+    if (Object.hasOwn(flags, key)) throw new Error(`--${key} is there twice`);
+    if (COMMANDS[cmd][key]) {
+      flags[key] = true;
+      continue;
     }
+    const value = argv[++i];
+    if (value === undefined || value.startsWith('--')) throw new Error(`--${key} needs a value`);
+    flags[key] = value;
   }
   return { cmd, flags };
 }
 
-function runScenario(scenarioId, mode = 'safe', fixturesPath = DEFAULT_FIXTURES_PATH) {
+const resolved = (p) => (p ? path.resolve(p) : null);
+
+function runScenario(scenarioId, mode, fixturesPath, fixturesRequired) {
   const sc = getScenario(scenarioId);
-  const fixtures = loadFixtures(fixturesPath, scenarioId);
-  const candidateRunner = mode === 'regressed' ? sc.regressedRunner : sc.candidateRunner;
+  if (!['safe', 'regressed'].includes(mode)) throw new Error(`Unknown mode "${mode}". Use safe or regressed`);
   const replay = runShadowReplay({
     scenario: sc.id,
     events: sc.events,
-    fixtures,
+    fixtures: loadFixtures(fixturesPath, sc.id, { required: fixturesRequired }),
     baselineRunner: sc.baselineRunner,
-    candidateRunner,
+    candidateRunner: mode === 'regressed' ? sc.regressedRunner : sc.candidateRunner,
     invariants: sc.invariants,
   });
-  const gate = evaluateGate(replay, sc.policy);
-  return { sc, replay, gate };
+  return { sc, replay, gate: evaluateGate(replay, sc.policy), notes: [], labels: scenarioLabels(sc), name: mode };
 }
 
-function printSummary({ sc, replay, gate }, mode) {
-  const tag = gate.verdict === 'SHIP' ? '[SHIP]' : gate.verdict === 'HOLD' ? '[HOLD]' : '[ESCALATE]';
-  console.log(`\n${tag} ${sc.title} (${sc.id} · candidate=${mode})`);
-  console.log(`  Ref:       ${sc.reference}`);
-  console.log(
-    `  Accuracy:  ${(replay.baseline.accuracy * 100).toFixed(1)}% -> ${(replay.candidate.accuracy * 100).toFixed(1)}% (${replay.accuracyDelta >= 0 ? '+' : ''}${(replay.accuracyDelta * 100).toFixed(1)}%)`
-  );
-  console.log(
-    `  Diff:      improved=${replay.counts.improved}, regressed=${replay.counts.regressed}, fixture_broken=${replay.counts.fixture_regressed}, invariant_fails=${replay.candidate.invariantViolations}`
-  );
-  console.log(
-    `  Ops:       p95=${replay.candidate.p95LatencyMs}ms, cost=$${replay.candidate.costPer1kUsd.toFixed(2)}/1k (${replay.costSavingsVsFrontierPct}% saved vs all-frontier)`
-  );
-  console.log(`  Routing:   ${JSON.stringify(replay.candidate.tierCounts)}`);
-  if (gate.reasons.length) {
-    console.log('  Blockers:');
-    for (const r of gate.reasons) console.log(`    - ${r}`);
-  }
-}
-
-const { cmd, flags } = parseArgs(process.argv);
-const fixturesPath = flags.fixtures ? path.resolve(flags.fixtures) : DEFAULT_FIXTURES_PATH;
-
-if (cmd === 'demo') {
-  console.log('ShadowGate v0.1 — Offline Production Shadow-Eval & Rollout Gate Demo');
-  console.log('Running all 3 real-world ML replay scenarios (safe tiered router vs regressed candidate)...');
-  for (const id of Object.keys(SCENARIOS)) {
-    printSummary(runScenario(id, 'safe', fixturesPath), 'safe');
-    printSummary(runScenario(id, 'regressed', fixturesPath), 'regressed');
-  }
-  const sample = runScenario('fraud-radar', 'regressed', fixturesPath);
-  const outHtml = path.resolve(process.cwd(), 'shadowgate-report.html');
-  fs.writeFileSync(
-    outHtml,
-    renderTriageHtml({
-      scenarioMeta: sample.sc,
-      replay: sample.replay,
-      gate: sample.gate,
-      candidateMode: 'regressed',
-      interactive: false,
-    }),
-    'utf8'
-  );
-  console.log(`\nWrote visual triage report: ${outHtml}`);
-  process.exit(0);
-}
-
-if (cmd === 'diff') {
-  if (!flags.baseline || !flags.candidate) {
-    console.error(
-      'Usage: shadowgate diff --baseline <file.jsonl> --candidate <file.jsonl> [--rules rules.json] [--policy policy.json] [--fixtures overrides.jsonl] [--report out.html] [--json]'
-    );
-    process.exit(2);
+function runOwnData(flags, fixturesPath, fixturesRequired) {
+  if (!flags.baseline || !flags.candidate) throw new Error(`--baseline and --candidate are both needed.\n\n${USAGE}`);
+  let frontierUnitCostUsd = null;
+  if (flags['frontier-cost'] !== undefined) {
+    frontierUnitCostUsd = Number(flags['frontier-cost']);
+    if (!(frontierUnitCostUsd > 0 && Number.isFinite(frontierUnitCostUsd))) throw new Error('--frontier-cost must be a price in dollars per case');
   }
   const res = runJsonlDiff({
-    baselinePath: path.resolve(flags.baseline),
-    candidatePath: path.resolve(flags.candidate),
-    rulesPath: flags.rules ? path.resolve(flags.rules) : null,
-    policyPath: flags.policy ? path.resolve(flags.policy) : null,
-    fixturesPath: flags.fixtures ? path.resolve(flags.fixtures) : null,
+    baselinePath: resolved(flags.baseline),
+    candidatePath: resolved(flags.candidate),
+    rulesPath: resolved(flags.rules),
+    policyPath: resolved(flags.policy),
+    fixturesPath,
+    fixturesRequired,
     scenario: flags.scenario || 'jsonl-diff',
+    frontierUnitCostUsd,
   });
-  const scMeta = {
+  const sc = {
     id: res.replay.scenario,
-    title: `JSONL Shadow Diff (${path.basename(flags.baseline)} -> ${path.basename(flags.candidate)})`,
-    reference: `baseline=${flags.baseline} · candidate=${flags.candidate}`,
+    title: `${path.basename(flags.baseline)} -> ${path.basename(flags.candidate)}`,
+    reference: `today: ${flags.baseline} · new: ${flags.candidate}`,
+    source: { baseline: flags.baseline, candidate: flags.candidate, fixtures: flags.fixtures || null },
   };
-  if (flags.report) {
-    const outPath = path.resolve(flags.report);
-    fs.writeFileSync(
-      outPath,
-      renderTriageHtml({
-        scenarioMeta: scMeta,
-        replay: res.replay,
-        gate: res.gate,
-        candidateMode: path.basename(flags.candidate),
-        interactive: false,
-      }),
-      'utf8'
-    );
-  }
-  if (flags.json) {
-    console.log(JSON.stringify({ gate: res.gate, unmatchedIds: res.unmatchedIds, summary: res.replay }, null, 2));
-  } else {
-    printSummary({ sc: scMeta, replay: res.replay, gate: res.gate }, 'jsonl');
-    if (res.unmatchedIds.length) {
-      console.log(`  Unmatched IDs skipped: ${res.unmatchedIds.join(', ')}`);
-    }
-    if (flags.report) {
-      console.log(`  Report written: ${path.resolve(flags.report)}`);
-    }
-  }
-  process.exit(res.gate.exitCode);
+  const labels = new Set(res.replay.rows.flatMap((r) => [r.expected, r.baseline.missing ? undefined : r.baseline.label, r.candidate.missing ? undefined : r.candidate.label]).filter((l) => l !== undefined && l !== null));
+  return { sc, ...res, labels, name: path.basename(flags.candidate) };
 }
 
-if (cmd === 'check') {
-  const scenarioId = flags.scenario || 'fraud-radar';
-  const mode = flags.mode || 'safe';
-  const res = runScenario(scenarioId, mode, fixturesPath);
-  if (flags.json) {
-    console.log(JSON.stringify({ scenario: scenarioId, mode, gate: res.gate, summary: res.replay }, null, 2));
-  } else {
-    printSummary(res, mode);
-  }
-  process.exit(res.gate.exitCode);
-}
+const pct = (x) => (x === null ? 'not known' : `${(x * 100).toFixed(1)}%`);
 
-if (cmd === 'report') {
-  const scenarioId = flags.scenario || 'fraud-radar';
-  const mode = flags.mode || 'safe';
-  const res = runScenario(scenarioId, mode, fixturesPath);
-  const outPath = path.resolve(flags.out || 'shadowgate-report.html');
-  fs.writeFileSync(
-    outPath,
-    renderTriageHtml({
-      scenarioMeta: res.sc,
-      replay: res.replay,
-      gate: res.gate,
-      candidateMode: mode,
-      interactive: false,
-    }),
-    'utf8'
+function printSummary({ sc, replay, gate, notes, name }) {
+  const c = replay.candidate;
+  console.log(`\n[${gate.verdict}] ${sc.title} (${sc.id} · candidate=${name})`);
+  console.log(`  Ref:       ${sc.reference}`);
+  console.log(
+    `  Accuracy:  ${pct(replay.baseline.accuracy)} -> ${pct(c.accuracy)}` +
+      (replay.accuracyDelta === null ? ' (no right answers recorded)' : ` (${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}, ${c.judged} of ${replay.totalEvents} cases have a right answer)`)
   );
-  console.log(`Report written to ${outPath} (verdict=${res.gate.verdict})`);
-  process.exit(0);
+  console.log(
+    `  Diff:      improved=${replay.counts.improved}, regressed=${replay.counts.regressed}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
+  );
+  console.log(`  Locked:    ${replay.lockedFixturesCount} human corrections checked, ${replay.counts.fixture_regressed} broken`);
+  console.log(
+    `  Ops:       p95=${c.p95LatencyMs === null ? 'not recorded' : `${c.p95LatencyMs}ms`}, cost=${c.costPer1kUsd === null ? 'not recorded' : `$${c.costPer1kUsd.toFixed(2)}/1k`}` +
+      (replay.costSavingsVsFrontierPct === null ? '' : ` (${replay.costSavingsVsFrontierPct}% less than $${replay.frontierUnitCostUsd} for every case)`)
+  );
+  console.log(`  Routing:   ${JSON.stringify(c.tierCounts)}`);
+  const list = (title, items) => items.length && console.log(`  ${title}:\n${items.map((r) => `    - ${r}`).join('\n')}`);
+  list(gate.verdict === 'ESCALATE' ? 'A person has to look' : 'Blockers', gate.reasons);
+  list('Not checked', gate.notChecked);
+  list('Notes', notes);
 }
 
-if (cmd === 'override') {
-  const scenarioId = flags.scenario;
-  const id = flags.id;
-  const expectedDecision = flags.expect;
-  if (!scenarioId || !id || !expectedDecision) {
-    console.error('Usage: shadowgate override --scenario <id> --id <eventId> --expect <LABEL> [--rationale "..."]');
-    process.exit(2);
-  }
-  const sc = getScenario(scenarioId);
-  const ev = sc.events.find((e) => e.id === id);
-  if (!ev) {
-    console.error(`Event "${id}" not found in scenario "${scenarioId}".`);
-    process.exit(2);
-  }
-  const fx = createFixtureFromOverride({
-    id,
-    scenario: scenarioId,
-    event: ev,
-    expectedDecision,
-    rationale: flags.rationale || 'Expert override locked from CLI',
-  });
-  saveFixture(fixturesPath, fx);
-  console.log(`Locked CI regression fixture ${scenarioId}/${id} => ${expectedDecision} in ${fixturesPath}`);
-  process.exit(0);
+const html = (view, interactive = false) =>
+  renderTriageHtml({ scenarioMeta: view.sc, replay: view.replay, gate: view.gate, notes: view.notes, labels: view.labels, candidateMode: view.name, interactive });
+
+function printResult(view, flags, extra = {}) {
+  if (flags.json) console.log(JSON.stringify({ ...extra, gate: view.gate, notes: view.notes, summary: view.replay }, null, 2));
+  else printSummary(view);
 }
 
-if (cmd === 'ui') {
-  const port = Number(flags.port || 4310);
+function serve(flags, fixturesPath, fixturesRequired) {
+  const port = Number(flags.port ?? 4310);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be a number from 1 to 65535');
+  const own = Boolean(flags.baseline || flags.candidate);
+  // A named file that is not there is a typo when the page starts. Later it may be empty because the last correction was taken back.
+  const view = (scenario, mode, strict = false) => (own ? runOwnData(flags, fixturesPath, strict && fixturesRequired) : runScenario(scenario, mode, fixturesPath, strict && fixturesRequired));
+  view('fraud-radar', 'regressed', true);
+
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const reply = (res, code, type, body) => {
+    res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
+    res.end(body);
+  };
+  const json = (res, code, body) => reply(res, code, 'application/json', JSON.stringify(body));
+
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
-    if (req.method === 'POST' && url.pathname === '/api/override') {
-      let body = '';
-      req.on('data', (c) => (body += c));
+    // Only this page, opened on this computer, may read or write here. Other websites in the same browser may not.
+    if (!hosts.includes(req.headers.host)) return reply(res, 403, 'text/plain', 'Open this page at 127.0.0.1');
+    const url = new URL(req.url || '/', `http://${hosts[0]}`);
+
+    if (url.pathname === '/api/override') {
+      if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Only POST' });
+      const from = req.headers.origin;
+      if (!from || !hosts.some((h) => from === `http://${h}`)) return json(res, 403, { ok: false, error: 'Not from this page' });
+      if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return json(res, 415, { ok: false, error: 'JSON only' });
+      let size = 0;
+      const parts = [];
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size <= 65536) parts.push(chunk);
+      });
       req.on('end', () => {
+        if (size > 65536) return json(res, 413, { ok: false, error: 'Too long' });
         try {
-          const payload = JSON.parse(body);
-          const sc = getScenario(payload.scenario);
-          const ev = sc.events.find((e) => e.id === payload.id);
-          if (!ev) throw new Error('Event not found');
-          const fx = createFixtureFromOverride({
-            id: payload.id,
-            scenario: payload.scenario,
-            event: ev,
-            expectedDecision: payload.expectedDecision,
-            rationale: payload.rationale || 'Locked from ShadowGate UI',
+          const ask = JSON.parse(Buffer.concat(parts).toString('utf8'));
+          const v = view(ask.scenario, 'safe');
+          if (ask.remove === true) {
+            if (!removeFixture(fixturesPath, v.sc.id, ask.id)) throw new Error('There is no correction for this case');
+            return json(res, 200, { ok: true });
+          }
+          const row = v.replay.rows.find((r) => r.id === String(ask.id));
+          if (!row) throw new Error('Case not found');
+          const { _fromFixture, ...event } = row.event;
+          const fixture = createFixtureFromOverride({
+            id: row.id,
+            scenario: v.sc.id,
+            event,
+            expectedDecision: knownLabel(ask.expectedDecision, v.labels),
+            rationale: ask.rationale || 'Locked from the ShadowGate page',
           });
-          saveFixture(fixturesPath, fx);
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, fixture: fx }));
+          saveFixture(fixturesPath, fixture);
+          json(res, 200, { ok: true, fixture });
         } catch (err) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: err.message }));
+          json(res, 400, { ok: false, error: err.message });
         }
       });
       return;
     }
 
-    const scenarioId = url.searchParams.get('scenario') || 'fraud-radar';
-    const mode = url.searchParams.get('mode') || 'regressed';
+    if (url.pathname !== '/') return reply(res, 404, 'text/plain', 'Not here');
     try {
-      const result = runScenario(scenarioId, mode, fixturesPath);
-      const html = renderTriageHtml({
-        scenarioMeta: result.sc,
-        replay: result.replay,
-        gate: result.gate,
-        candidateMode: mode,
-        interactive: true,
-      });
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(html);
+      reply(res, 200, 'text/html; charset=utf-8', html(view(url.searchParams.get('scenario') || 'fraud-radar', url.searchParams.get('mode') || 'regressed'), true));
     } catch (err) {
-      res.writeHead(400, { 'Content-Type': 'text/plain' });
-      res.end(err.message);
+      reply(res, 400, 'text/plain; charset=utf-8', err.message);
     }
   });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`ShadowGate Triage UI running at http://127.0.0.1:${port}`);
+  server.on('error', (err) => {
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Pick another with --port` : err.message);
+    process.exit(2);
   });
-} else {
-  console.error(`Unknown command "${cmd}". Commands: demo, diff, check, report, override, ui`);
-  process.exit(2);
+  server.listen(port, '127.0.0.1', () => console.log(`ShadowGate page: http://127.0.0.1:${port}`));
+}
+
+function override(flags, fixturesPath) {
+  const own = Boolean(flags.baseline);
+  const scenario = flags.scenario || (own || flags.remove ? 'jsonl-diff' : null);
+  if (!scenario || !flags.id || (!flags.expect && !flags.remove)) throw new Error(`override needs a case and an answer.\n\n${USAGE}`);
+  if (flags.remove) {
+    if (!removeFixture(fixturesPath, scenario, flags.id)) throw new Error(`There is no correction ${scenario}/${flags.id} in ${fixturesPath}`);
+    console.log(`Took back correction ${scenario}/${flags.id} in ${fixturesPath}`);
+    return;
+  }
+  let event;
+  let labels;
+  if (own) {
+    const base = loadJsonl(resolved(flags.baseline));
+    const all = [...base, ...(flags.candidate ? loadJsonl(resolved(flags.candidate)) : [])];
+    const rec = base.find((r) => r.id === flags.id);
+    event = rec && recordedCase(rec);
+    labels = new Set(all.flatMap((r) => [r.label, r.expected]).filter((l) => l !== undefined && l !== null));
+  } else {
+    const sc = getScenario(scenario);
+    event = sc.events.find((e) => e.id === flags.id);
+    labels = scenarioLabels(sc);
+  }
+  if (!event) throw new Error(`Case "${flags.id}" not found in ${own ? flags.baseline : `"${scenario}"`}`);
+  const expectedDecision = knownLabel(flags.expect, labels, { allowNew: flags['new-label'] });
+  saveFixture(fixturesPath, createFixtureFromOverride({ id: flags.id, scenario, event, expectedDecision, rationale: flags.rationale || 'Locked from the command line' }));
+  console.log(`Locked correction ${scenario}/${flags.id} => ${expectedDecision} in ${fixturesPath}\nCommit this file, so the check finds it everywhere.`);
+}
+
+function main() {
+  const { cmd, flags } = parseArgs(process.argv);
+  const named = flags.fixtures !== undefined;
+  const fixturesPath = named ? path.resolve(flags.fixtures) : DEFAULT_FIXTURES_PATH;
+
+  if (cmd === 'ui') return serve(flags, fixturesPath, named);
+  if (cmd === 'override') return override(flags, fixturesPath);
+
+  if (cmd === 'demo') {
+    console.log(`ShadowGate ${VERSION}: the built-in examples. Cases, answers, costs and speeds are made up.`);
+    for (const id of Object.keys(SCENARIOS)) {
+      for (const mode of ['safe', 'regressed']) printSummary(runScenario(id, mode, fixturesPath, false));
+    }
+    const out = path.resolve(process.cwd(), 'shadowgate-report.html');
+    fs.writeFileSync(out, html(runScenario('fraud-radar', 'regressed', fixturesPath, false)), 'utf8');
+    console.log(`\nReport: ${out}`);
+    return;
+  }
+
+  if (cmd === 'diff') {
+    const view = runOwnData(flags, fixturesPath, named);
+    printResult(view, flags);
+    if (flags.report) {
+      fs.writeFileSync(path.resolve(flags.report), html(view), 'utf8');
+      if (!flags.json) console.log(`  Report:    ${path.resolve(flags.report)}`);
+    }
+    process.exitCode = view.gate.exitCode;
+    return;
+  }
+
+  const view = runScenario(flags.scenario || 'fraud-radar', flags.mode || 'safe', fixturesPath, named);
+  if (cmd === 'check') {
+    printResult(view, flags, { scenario: view.sc.id, mode: view.name });
+    process.exitCode = view.gate.exitCode;
+    return;
+  }
+  const out = path.resolve(flags.out || 'shadowgate-report.html');
+  fs.writeFileSync(out, html(view), 'utf8');
+  console.log(`Report: ${out} (${view.gate.verdict})`);
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(`Could not be checked: ${err.message}`);
+  process.exitCode = 2;
 }

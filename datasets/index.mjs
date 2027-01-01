@@ -9,9 +9,15 @@ export const SCENARIOS = {
 };
 
 export function getScenario(id) {
-  const s = SCENARIOS[id];
+  const s = Object.hasOwn(SCENARIOS, id) ? SCENARIOS[id] : null;
   if (!s) {
     throw new Error(`Unknown scenario "${id}". Available: ${Object.keys(SCENARIOS).join(', ')}`);
   }
   return s;
+}
+
+/** Every answer this example knows, so that a correction with a typo is noticed. */
+export function scenarioLabels(sc) {
+  const runners = [sc.baselineRunner, sc.candidateRunner, sc.regressedRunner];
+  return new Set(sc.events.flatMap((e) => [e.expected, ...runners.map((run) => run(e).label)]));
 }

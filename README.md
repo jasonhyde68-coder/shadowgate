@@ -1,76 +1,130 @@
 # ShadowGate
 
-**Local-first shadow-eval, tiered escalation, and human-in-the-loop CI rollout gate for production AI/ML systems.**
+**Compares a new AI version with the one you run today, on cases you recorded, and says SHIP, HOLD or ESCALATE.**
 
-Zero runtime dependencies. Runs 100% offline in under 2 seconds.
+It reads two files of answers, so it works with any model and any language. It runs on your computer or in your CI, calls no model, sends nothing anywhere, and needs only Node 20 or newer.
 
-## Controlled Adversarial Benchmark (`0/6` → `6/6` Traps Caught)
-
-Naive aggregate shadow-eval scripts (checking global accuracy, p95 latency, and mean cost) miss six classic production ML failure modes. Run the reproducible controlled benchmark (`1,124` paired traces, offline in <1s):
-
-```bash
-node benchmarks/run-experiments.mjs
-```
-
-| Trap | Naive Aggregate Gate | ShadowGate v1.0 |
-|---|---:|---:|
-| Negative Control: Clean stat-sig upgrade (`N=200`) | `SHIP` | **`SHIP`** (0% false positive) |
-| EXP-01 · Selection-Bias / Dropped-Crash traces (12% omitted) | `SHIP` | **`HOLD`** (`88.0%` coverage) |
-| EXP-02 · Simpson's Paradox (`+4.5%` global, `-32.5%` high-stakes) | `SHIP` | **`HOLD`** (slice guard) |
-| EXP-03 · Small-Sample Noise (`+8.3%` lift, McNemar `p=0.625`) | `SHIP` | **`HOLD`** (paired stats) |
-| EXP-04 · Overconfident Routing Collapse (`14%` conf≥0.85 errors) | `SHIP` | **`HOLD`** (calibration gate) |
-| EXP-05 · Fail-Open Type Coercion / Null Telemetry Bypass | `SHIP` | **`HOLD`** (fail-closed rules) |
-| EXP-06 · Tail Latency `p99=4200ms` & `$0.18` Spend-Loop Blowup | `SHIP` | **`HOLD`** (p99 + unit-cost gate) |
-
-Full experimental write-up: [EXPERIMENTS.md](EXPERIMENTS.md).
-
-## Why ShadowGate exists
-
-Across hundreds of real-world production ML systems (Stripe Radar, DoorDash, Instacart, PayPal, Airbnb, LinkedIn, Netflix, Honeycomb, Microsoft), teams rarely ship a raw model straight to users. Four operational patterns separate production reliability from demos:
-
-1. **Tiered Escalation (`heuristic → fast model → frontier → human`)** — handle clear cases at near-zero cost, escalate only uncertain, high-stakes, or invariant-failing events.
-2. **Shadow-Mode Counterfactual Replay** — run candidates silently alongside the live baseline on recorded traces to catch silent regressions before users see them.
-3. **World-State Dissonance & Safety Invariants** — enforce deterministic checks where model belief contradicts physical or operational reality (e.g., posted store hours vs. consecutive driver cancellations, unverified destructive incident actions).
-4. **Expert Override → Permanent CI Fixture** — every human correction locks into a JSONL regression fixture that blocks future deploys if it ever breaks again.
-
-## 30-Second Quickstart
-
-```bash
-# 1. Run the offline unit & integration test suite
-npm test
-
-# 2. Diff ANY two JSONL trace exports (Python, Go, Node, etc.) with declarative JSON rules & CI policy
-node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-good.jsonl --rules examples/rules.json --policy examples/policy.json
-node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-bad.jsonl --rules examples/rules.json --policy examples/policy.json --report diff-report.html
-
-# 3. Run all 3 built-in real-world replay scenarios (safe tiered router vs regressed candidate)
-npm run demo
-
-# 3. Run a CI rollout gate check (exits 0 on SHIP, 1 on HOLD)
-node bin/shadowgate.mjs check --scenario fraud-radar --mode safe
-node bin/shadowgate.mjs check --scenario fraud-radar --mode regressed
-
-# 4. Lock a human override as a permanent CI regression fixture
-node bin/shadowgate.mjs override --scenario fraud-radar --id tx-107 --expect REVIEW --rationale "Step-up auth for loyal account"
-
-# 5. Launch the local interactive triage UI (click to inspect traces & lock fixtures live)
-npm run ui
-```
-
-## Built-in Production Replay Scenarios
-
-| Scenario | Production Pattern | What the Gate Catches |
+| Verdict | Exit code | Meaning |
 |---|---|---|
-| `fraud-radar` | Stripe Radar · Uber RADAR · PayPal Shadow CI | Loyal-customer auto-block (`TRUSTED_CUSTOMER_AUTO_BLOCK`) & high-velocity auto-approve (`HIGH_VALUE_RISKY_APPROVE`) while saving >75% vs all-frontier routing |
-| `store-dissonance` | DoorDash Store-Open · Instacart Availability · Swiggy Dissonance | `WORLD_STATE_DISSONANCE` when posted hours say `OPEN` despite 3+ driver cancels or 1,240m GPS/address mismatch |
-| `incident-triage` | Microsoft Cloud Incident LLM · Honeycomb · Airbnb Support | `UNVERIFIED_DESTRUCTIVE_REMEDIATION` and `SEV1_AUTO_CLOSED` guardrails |
+| `SHIP` | 0 | Every check that could be made has passed. What could not be checked is listed. |
+| `ESCALATE` | 1 | Nothing is broken, but a person has to look first. |
+| `HOLD` | 1 | A limit was broken. |
+| | 2 | It could not be checked: a file is missing, or a setting is mistyped. |
 
-## Architecture
+## Try it
 
-- `src/router.mjs` — Tiered escalation router with cumulative latency/cost tracking and escalation trail.
-- `src/invariants.mjs` — Pure domain invariant & world-state dissonance library.
-- `src/replay.mjs` — Shadow-replay & counterfactual diff engine comparing live baseline vs. candidate + locked fixtures.
-- `src/gate.mjs` — Explicit `SHIP` / `HOLD` / `ESCALATE` policy gate with CI exit codes.
-- `src/fixtures.mjs` — JSONL store turning expert overrides into permanent regression tests.
-- `src/jsonl.mjs` — Language-agnostic JSONL trace loader, declarative JSON rule compiler, and `shadowgate diff` runner.
-- `src/report.mjs` — Self-contained single-screen Daylight visual triage UI.
+```bash
+git clone https://github.com/jasonhyde68-coder/shadowgate
+cd shadowgate
+
+# A better version: SHIP
+node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-good.jsonl --rules examples/rules.json --policy examples/policy.json
+
+# A version that approves what it should block: HOLD, with a report to look at
+node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-bad.jsonl --rules examples/rules.json --policy examples/policy.json --report report.html
+```
+
+It is not on npm. Do not install a package of this name from there.
+
+## Your own data
+
+One JSON object per line. Only `id` and `label` are required.
+
+```json
+{"id":"ord-02","label":"BLOCK","expected":"BLOCK","stakes":"high","confidence":0.93,"latencyMs":34,"costUsd":0.0012,"event":{"amountUsd":2300,"velocity1h":4}}
+```
+
+**The baseline file is the record.** What the case was (`event`), how important it is (`stakes`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told.
+
+| What is missing | What happens |
+|---|---|
+| A case in the candidate file | It counts as not answered: HOLD |
+| A case in the baseline file | It is not compared, and you are told |
+| The right answer | It never counts as right. If the answer changed: ESCALATE |
+| Speed or cost everywhere | Listed as not checked. HOLD if your policy sets that limit, ESCALATE if today's version has it |
+| Speed for some cases | HOLD. Those are often the ones that ran out of time |
+| Confidence | Listed as not checked |
+
+## Rules
+
+A list of things that must never happen, as JSON. See [examples/rules.json](examples/rules.json).
+
+- `whenLabel` is the answer the rule watches. `all` and `any` hold the conditions.
+- Conditions: `>` `>=` `<` `<=` `==` `!=` `in` `contains` `truthy` `falsy`.
+- If a missing field leaves it open whether the rule applies, the rule counts as broken. Turn that off with `"failClosed": false`.
+- `"severity": "soft"` asks for a person instead of holding.
+
+## Policy
+
+Limits as JSON. Leave out what you do not want to change. An unknown setting stops the run.
+
+| Setting | Without a policy |
+|---|---|
+| `maxRegressions` cases that got worse | 0 |
+| `maxFixtureRegressions` broken corrections | 0 |
+| `maxInvariantViolations` hard rules broken | 0 |
+| `maxSoftViolations` soft rules broken | 0, then ESCALATE |
+| `maxUnreviewedChanges` changed answers without a right answer | 0, then ESCALATE |
+| `minCoverageRate` share of cases answered | 1.0 |
+| `minAccuracyDelta` accuracy against today | 0 |
+| `maxSliceAccuracyDrop` worst drop in one `stakes` group | 0.05 |
+| `maxOverconfidentErrorRate` wrong with confidence of 0.85 or more | 0.1, or today's rate if that is higher. A limit you set is fixed |
+| `maxP95LatencyMs`, `maxP99LatencyMs` | 250, 1000 |
+| `maxCostPer1kUsd`, `maxUnitCostUsd` | 5.00, 0.05 |
+| `maxHumanEscalationRate` cases sent to a person | 0.35, then ESCALATE |
+| `requireStatSig` better by more than chance (McNemar) | **off** |
+
+With few cases, a better number can be chance. `requireStatSig` checks that, but a version that is only cheaper or faster can then never ship. That is why it is off.
+
+## Corrections
+
+When somebody finds a wrong answer, lock the right one. Every later version has to get it right.
+
+```bash
+node bin/shadowgate.mjs override --baseline baseline.jsonl --id ord-02 --expect REVIEW --rationale "New supplier, look first"
+node bin/shadowgate.mjs override --remove --id ord-02
+```
+
+They go into `fixtures/overrides.jsonl`, or the file you name with `--fixtures`. **Commit that file.** It holds the recorded case, so check first that nothing private is in it. Name it with `--fixtures` in CI: then a missing file stops the run instead of passing without your corrections.
+
+An answer that does not occur in your data is refused as a typo. `--new-label` allows it.
+
+On a page instead of the command line:
+
+```bash
+node bin/shadowgate.mjs ui --baseline baseline.jsonl --candidate candidate.jsonl
+```
+
+The page is only reachable from your own computer.
+
+## In CI
+
+[docs/ci.example.yml](docs/ci.example.yml) is a start for GitHub Actions. Your own step has to produce the new version's answers.
+
+## The built-in examples
+
+`npm run demo` runs three of them: payment fraud, whether a store is open, and alerts. **Cases, answers, costs and speeds are made up**, 6 to 10 cases each, and simple functions stand in for the models. They show how it works, not what it would save you.
+
+`npm run experiments` runs 11 hand-written cases, one or more for each check: see [EXPERIMENTS.md](EXPERIMENTS.md).
+
+## What it does not do
+
+- It does not run your model. You bring the answers.
+- It has not been measured on real production data.
+- It only knows the cases you recorded. What never came up is not checked.
+- Right means the same label. It does not judge free text.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `src/jsonl.mjs` | Reads the files and the rules |
+| `src/replay.mjs` | Compares both versions case by case |
+| `src/gate.mjs` | Checks the limits and gives the verdict |
+| `src/fixtures.mjs` | Keeps the corrections |
+| `src/stats.mjs` | McNemar, Wilson interval, calibration |
+| `src/report.mjs` | The report and the page |
+| `src/router.mjs` | Sends a case to the next, more expensive step when the first is unsure (used by the examples) |
+| `test/gate-holds.test.mjs` | One test for every way the gate was once fooled |
+
+`npm test` runs all tests. [MIT licence](LICENSE).

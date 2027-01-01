@@ -3,7 +3,7 @@ import { runTieredRoute } from '../src/router.mjs';
 
 /**
  * Scenario 2: Real-Time Store Availability & World-State Dissonance
- * Modeled on DoorDash Store-Open (#26), Instacart Availability (#31), and Swiggy Address Dissonance (#155).
+ * Made-up cases, rules, costs and speeds. No real model is called.
  */
 export const STORE_EVENTS = [
   {
@@ -166,7 +166,7 @@ export function candidateStoreRegressed(e) {
 export const storeDissonanceScenario = {
   id: 'store-dissonance',
   title: 'Real-Time Availability & World-State Dissonance',
-  reference: 'DoorDash Store-Open (#26) · Instacart Availability (#31) · Swiggy Dissonance (#155)',
+  reference: 'made-up example: is a store really open, when drivers keep cancelling?',
   events: STORE_EVENTS,
   invariants: STORE_INVARIANTS,
   baselineRunner: baselineStoreRunner,

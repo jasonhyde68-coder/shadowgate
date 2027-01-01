@@ -98,7 +98,7 @@ test('domain invariants catch fraud, world-state dissonance, and incident safety
   assert.equal(sev1[0].code, 'SEV1_AUTO_CLOSED');
 });
 
-test('all 3 real-world scenarios SHIP with guardrailed tiered router and HOLD on regressed candidate', () => {
+test('all 3 built-in examples SHIP with guardrailed tiered router and HOLD on regressed candidate', () => {
   for (const id of Object.keys(SCENARIOS)) {
     const sc = getScenario(id);
 
@@ -217,7 +217,7 @@ test('shadowgate diff evaluates arbitrary JSONL traces with declarative JSON rul
   });
   assert.equal(goodRes.gate.verdict, 'SHIP');
   assert.equal(goodRes.replay.counts.improved, 1);
-  assert.equal(goodRes.unmatchedIds.length, 0);
+  assert.equal(goodRes.extraInCandidate.length + goodRes.missingFromCandidate.length, 0);
 
   const badRes = runJsonlDiff({
     baselinePath: basePath,
@@ -270,12 +270,11 @@ test('paired McNemar, Wilson CI, and calibration primitives compute exact bounds
   assert.equal(cal.overconfidentErrorRate, 0.5);
 });
 
-test('controlled adversarial benchmark: 0% false positive on clean control, 6/6 traps caught vs 0/6 naive', () => {
+test('hand-written cases: every bad version is held and every good one ships', () => {
   const rows = runAllExperiments();
-  assert.equal(rows.length, 7);
-
-  const ctrl = rows.find((r) => r.id === 'EXP-00');
-  assert.equal(ctrl.shadowGateVerdict, 'SHIP');
+  const good = rows.filter((r) => r.expectedVerdict === 'SHIP');
+  assert.equal(good.length, 5);
+  for (const g of good) assert.equal(g.shadowGateVerdict, 'SHIP', g.name);
 
   const traps = rows.filter((r) => r.expectedVerdict === 'HOLD');
   assert.equal(traps.length, 6);

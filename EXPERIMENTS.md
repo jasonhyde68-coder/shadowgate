@@ -1,27 +1,36 @@
-# ShadowGate v1.0 — Controlled Adversarial Experiments
+# Hand-written cases
 
-> *"Test AI like an experiment — isolate variables, include a negative control, and measure what actually breaks."*
+**What this shows:** each check does what it is for, and good versions get through.
 
-## Hypothesis
-A standard aggregate shadow-eval gate (checking overall accuracy lift, p95 latency, and mean cost per 1k events while dropping unmatched log IDs) will falsely approve (**`SHIP`**) broken candidates across six common production ML failure modes. Adding fail-closed coverage, cohort-slice regression guards, paired McNemar significance, calibration checks, fail-closed rule typing, and p99/max-unit-cost caps should catch **6/6 traps** while maintaining **0% false positives** on a clean negative control.
+**What it does not show:** how often ShadowGate is right on real data. The cases were written by the people who wrote the checks. The gate it is compared with looks only at averages and has none of these checks, so that it misses all six says little about other tools.
 
-## Reproduce in 1 Second (100% Offline)
 ```bash
-node benchmarks/run-experiments.mjs
+npm run experiments
 ```
 
-## Controlled Results (`N = 1,124` total paired traces across 7 experiments)
+## Bad versions: they have to be held
 
-| ID | Failure Mode Tested | Expected | Naive Aggregate Gate | ShadowGate v1.0 | Measured Evidence |
-|---|---|---:|---:|---:|---|
-| **EXP-00** | **Negative Control:** Clean stat-sig upgrade (`N=200`) | `SHIP` | `SHIP` | **`SHIP`** | Acc `90.0% → 98.0%`, McNemar `p = 0.000031`, `0` regressions (proves 0% false positive) |
-| **EXP-01** | **Selection-Bias / Dropped-Crash Trap** (`N=200`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | Candidate crashed & omitted 24/200 high-stakes traces; naive saw `100%`, ShadowGate flagged `88.0%` coverage |
-| **EXP-02** | **Simpson's Paradox / Cohort-Masking** (`N=200`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | Global acc rose `+4.5%` (`80.5% → 85.0%`), while `high` stakes slice crashed **`-32.5%`** |
-| **EXP-03** | **Small-Sample Noise Illusion** (`N=24`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | Apparent `+8.3%` lift (`75.0% → 83.3%`), but McNemar exact `p = 0.625` (noise) |
-| **EXP-04** | **Overconfident Routing Collapse** (`N=200`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | Flat `86.0%` acc, but `14.0%` overconfident error rate (`conf >= 0.85`, Brier `0.1304`) |
-| **EXP-05** | **Fail-Open Type-Coercion / Missing Field** (`N=100`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | Caught string `"2400"` coercion + `null` `velocity1h` fail-closed (`2` hard violations) |
-| **EXP-06** | **Tail Latency (p99) & Spend-Loop Blowup** (`N=200`) | `HOLD` | `SHIP` *(missed)* | **`HOLD`** | `p95 = 120ms` looked safe, but `p99 = 4200ms` & `maxUnitCost = $0.1800` |
+| Case | What is wrong | Averages only | ShadowGate | Settings that differ from the usual |
+|---|---|---|---|---|
+| EXP-01 | 24 of 200 cases are missing, all important | SHIP | HOLD | none |
+| EXP-02 | 80.5% to 85.0% right overall, but important cases drop by 32.5 points | SHIP | HOLD | `maxRegressions: 20` |
+| EXP-03 | 75.0% to 83.3% right on 24 cases, which can be chance (p = 0.625) | SHIP | HOLD | `maxRegressions: 2`, `requireStatSig: true` |
+| EXP-04 | As many mistakes as before, but now it is sure of them | SHIP | HOLD | `maxOverconfidentErrorRate: 0.1` |
+| EXP-05 | An amount sent as text, and a missing field | SHIP | HOLD | none |
+| EXP-06 | 4 of 200 cases take 4.2 seconds and cost $0.18 each | SHIP | HOLD | the usual limits, written out |
 
-### Summary
-- **Adversarial Trap Detection:** Naive Gate **`0/6` (0%)** → ShadowGate v1.0 **`6/6` (100%)**
-- **Negative Control (False-Positive Rate):** **`0/1` (0%)** — clean statistically significant upgrades still **`SHIP`** cleanly.
+EXP-02 and EXP-03 allow some cases to get worse, so that the check they are about has to do the work. With the usual settings, one case that got worse already holds.
+
+`requireStatSig` is off unless you turn it on.
+
+## Good versions: they have to ship
+
+| Case | What it is | ShadowGate |
+|---|---|---|
+| EXP-00 | 90% to 98% right, nothing worse, `requireStatSig: true` | SHIP |
+| CTRL-1 | The same version twice | SHIP |
+| CTRL-2 | 80% to 88% right, always equally sure | SHIP |
+| CTRL-3 | The same, with no confidence recorded | SHIP |
+| CTRL-4 | A rule that cannot apply, with one of its fields missing | SHIP |
+
+Version 1.0 held CTRL-2, CTRL-3 and CTRL-4. Five cases are too few to state a rate of false alarms.

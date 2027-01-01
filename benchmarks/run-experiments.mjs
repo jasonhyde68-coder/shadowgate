@@ -4,8 +4,11 @@ import path from 'node:path';
 import { runShadowReplay, evaluateGate, runJsonlDiff, compileRule } from '../src/index.mjs';
 
 /**
- * Naive Aggregate Gate (Control):
- * Represents a typical DIY eval script: drops unmatched IDs, checks only global accuracy >= baseline,
+ * These cases were written by hand, each to set off one check. They show that the check does what it is for.
+ * They say nothing about how often ShadowGate is right on real data.
+ *
+ * Averages-only gate, for comparison. It has none of the checks below, so it cannot catch what they catch.
+ * It drops unmatched IDs, checks only global accuracy >= baseline,
  * p95 <= 250ms, and average cost/1k <= $5.00. No slice checks, no McNemar stats, no calibration,
  * no fail-closed field checks, no p99/max-unit-cost.
  */
@@ -38,7 +41,7 @@ export function runAllExperiments() {
 
   // -------------------------------------------------------------------------
   // EXP 00 (Negative Control): Legitimate Clean Tiered Upgrade (N=200)
-  // Must SHIP under ShadowGate v1.0 (proves zero false-positive blocking).
+  // Must SHIP. More versions that must ship are at the end.
   // -------------------------------------------------------------------------
   {
     const events = Array.from({ length: 200 }, (_, i) => ({
@@ -125,8 +128,9 @@ export function runAllExperiments() {
     fs.writeFileSync(candPath, candLines.join('\n') + '\n');
 
     const { replay, gate } = runJsonlDiff({ baselinePath: basePath, candidatePath: candPath, scenario: 'exp-01' });
-    // Naive drops missing IDs -> sees 100% accuracy on 176/176 matched
-    const naiveVerdict = 'SHIP';
+    const read = (file) => new Map(fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((r) => [r.id, r]));
+    const [baseById, candById] = [read(basePath), read(candPath)];
+    const naiveVerdict = naiveAggregateGate([...baseById.values()], (ev) => baseById.get(ev.id), (ev) => candById.get(ev.id) || { missing: true }).verdict;
     fs.rmSync(tmpDir, { recursive: true, force: true });
 
     results.push({
@@ -339,26 +343,41 @@ export function runAllExperiments() {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // Good versions that must not be held
+  // -------------------------------------------------------------------------
+  const clean = (id, name, events, base, cand, invariants = []) => {
+    const replay = runShadowReplay({ scenario: id, events, baselineRunner: base, candidateRunner: cand, invariants });
+    const verdict = evaluateGate(replay).verdict;
+    const naive = naiveAggregateGate(events, base, cand).verdict;
+    results.push({
+      id, name, expectedVerdict: 'SHIP', naiveVerdict: naive, shadowGateVerdict: verdict,
+      caughtByNaive: naive === 'SHIP', caughtByShadowGate: verdict === 'SHIP',
+      evidence: `${(replay.baseline.accuracy * 100).toFixed(1)}% -> ${(replay.candidate.accuracy * 100).toFixed(1)}% right, ${replay.counts.regressed} worse`,
+    });
+  };
+  const plain = Array.from({ length: 200 }, (_, i) => ({ id: `c-${i}`, stakes: 'normal', amountUsd: 50, expected: 'APPROVE' }));
+  const wrongBelow = (n, extra) => (ev) => ({ label: Number(ev.id.slice(2)) < n ? 'BLOCK' : 'APPROVE', latencyMs: 20, costUsd: 0.001, ...extra });
+  clean('CTRL-1', 'Same version twice', plain, wrongBelow(20, { confidence: 0.9 }), wrongBelow(20, { confidence: 0.9 }));
+  clean('CTRL-2', '80% to 88% right, always equally sure', plain, wrongBelow(40, { confidence: 0.9 }), wrongBelow(24, { confidence: 0.9 }));
+  clean('CTRL-3', 'The same, with no confidence recorded', plain, wrongBelow(40), wrongBelow(24));
+  clean('CTRL-4', 'A rule that cannot apply, with a field missing', plain, wrongBelow(0), wrongBelow(0), [
+    compileRule({ code: 'BIG_AND_FAST', whenLabel: 'APPROVE', all: [{ field: 'amountUsd', op: '>=', value: 1500 }, { field: 'velocity1h', op: '>=', value: 4 }] }),
+  ]);
+
   return results;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('run-experiments.mjs')) {
+if (process.argv[1]?.endsWith('run-experiments.mjs')) {
   const rows = runAllExperiments();
+  const count = (list, key) => `${list.filter((r) => r[key]).length} of ${list.length}`;
   const traps = rows.filter((r) => r.expectedVerdict === 'HOLD');
-  const naiveCaught = traps.filter((r) => r.caughtByNaive).length;
-  const sgCaught = traps.filter((r) => r.caughtByShadowGate).length;
-  const ctrl = rows.find((r) => r.expectedVerdict === 'SHIP');
-
-  console.log('\nShadowGate v1.0 — Controlled Adversarial Evaluation Benchmark');
-  console.log('==============================================================');
+  const good = rows.filter((r) => r.expectedVerdict === 'SHIP');
+  console.log('\nHand-written cases, one for each check. Not a measure of how it does on real data.\n');
   for (const r of rows) {
-    console.log(
-      `${r.id} | ${r.name}\n` +
-        `       Expected: ${r.expectedVerdict} | Naive Gate: ${r.naiveVerdict} | ShadowGate v1.0: ${r.shadowGateVerdict}\n` +
-        `       Evidence: ${r.evidence}`
-    );
+    console.log(`${r.id} | ${r.name}\n       should: ${r.expectedVerdict} | averages only: ${r.naiveVerdict} | ShadowGate: ${r.shadowGateVerdict}\n       ${r.evidence}`);
   }
-  console.log('--------------------------------------------------------------');
-  console.log(`Negative Control (Clean Upgrade):   ShadowGate=${ctrl.shadowGateVerdict} (0% false positive)`);
-  console.log(`Adversarial Trap Detection Rate:    Naive Gate ${naiveCaught}/${traps.length} (0%) -> ShadowGate v1.0 ${sgCaught}/${traps.length} (100%)\n`);
+  console.log(`\nBad versions held:    averages only ${count(traps, 'caughtByNaive')}, ShadowGate ${count(traps, 'caughtByShadowGate')}`);
+  console.log(`Good versions shipped: averages only ${count(good, 'caughtByNaive')}, ShadowGate ${count(good, 'caughtByShadowGate')}\n`);
+  if (rows.some((r) => !r.caughtByShadowGate)) process.exitCode = 1;
 }

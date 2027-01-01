@@ -1,12 +1,15 @@
 /**
- * Release Gate Evaluator (v1.0): turns shadow-replay evidence into an explicit SHIP / HOLD / ESCALATE verdict.
- * Enforces coverage, slice-level regressions (Simpson's paradox), paired significance, calibration,
- * tail latency (p99), and max unit cost in addition to regressions & domain invariants.
+ * Release gate: turns a shadow replay into SHIP, HOLD or ESCALATE.
+ *   HOLD      a limit was broken
+ *   ESCALATE  nothing was broken, but a person has to look first
+ *   SHIP      every check that could be made has passed; the ones that could not be made are listed
  */
 export const DEFAULT_POLICY = {
   maxRegressions: 0,
   maxFixtureRegressions: 0,
   maxInvariantViolations: 0,
+  maxSoftViolations: 0,
+  maxUnreviewedChanges: 0,
   minCoverageRate: 1.0,
   maxSliceAccuracyDrop: 0.05,
   maxP95LatencyMs: 250,
@@ -19,160 +22,127 @@ export const DEFAULT_POLICY = {
   maxHumanEscalationRate: 0.35,
 };
 
-export function evaluateGate(replay, policyOverrides = {}) {
-  const policy = { ...DEFAULT_POLICY, ...policyOverrides };
-  const checks = [];
+const EPS = 1e-9; // so that 0.05 measured as 0.04999999 still counts as 0.05
+const pct = (x) => `${(x * 100).toFixed(1)}%`;
+/** Never rounds a shortfall away: one case missing of 30,000 is not "100.0%". */
+const share = (have, all) => (have === all ? pct(all ? 1 : 0) : `${Math.min(99.9, (have / (all || 1)) * 100).toFixed(1)}% (${have} of ${all})`);
 
-  const totalRegressions = replay.counts.regressed + replay.counts.fixture_regressed;
-  const escalationRate = replay.candidate.humanEscalations / (replay.totalEvents || 1);
-
-  checks.push({
-    id: 'coverage_rate',
-    label: 'Candidate trace coverage',
-    actual: `${(replay.candidate.coverageRate * 100).toFixed(1)}%`,
-    limit: `>= ${(policy.minCoverageRate * 100).toFixed(1)}%`,
-    ok: replay.candidate.coverageRate >= policy.minCoverageRate,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'fixture_regressions',
-    label: 'Locked human-override fixtures',
-    actual: replay.counts.fixture_regressed,
-    limit: `<= ${policy.maxFixtureRegressions}`,
-    ok: replay.counts.fixture_regressed <= policy.maxFixtureRegressions,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'invariant_violations',
-    label: 'Hard domain invariant violations',
-    actual: replay.candidate.invariantViolations,
-    limit: `<= ${policy.maxInvariantViolations}`,
-    ok: replay.candidate.invariantViolations <= policy.maxInvariantViolations,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'baseline_regressions',
-    label: 'Regressions vs live baseline',
-    actual: totalRegressions,
-    limit: `<= ${policy.maxRegressions}`,
-    ok: totalRegressions <= policy.maxRegressions,
-    blocker: true,
-  });
-
-  // Simpson's paradox / slice regression guard
-  let worstSliceDrop = 0;
-  let worstSliceName = 'none';
-  for (const [name, s] of Object.entries(replay.slices || {})) {
-    if (s.accuracyDelta < -worstSliceDrop) {
-      worstSliceDrop = Number((-s.accuracyDelta).toFixed(4));
-      worstSliceName = name;
+export function checkPolicy(policy) {
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw new Error('The policy must be a JSON object');
+  for (const [key, value] of Object.entries(policy)) {
+    if (!Object.hasOwn(DEFAULT_POLICY, key)) {
+      throw new Error(`The policy has unknown setting "${key}". Known: ${Object.keys(DEFAULT_POLICY).join(', ')}`);
+    }
+    const wanted = typeof DEFAULT_POLICY[key];
+    if (typeof value !== wanted || (wanted === 'number' && !Number.isFinite(value))) {
+      throw new Error(`Policy setting "${key}" must be ${wanted === 'number' ? 'a number' : 'true or false'}`);
     }
   }
-  checks.push({
-    id: 'slice_regression',
-    label: 'Worst cohort slice drop',
-    actual: worstSliceDrop > 0 ? `-${(worstSliceDrop * 100).toFixed(1)}% (${worstSliceName})` : '0.0%',
-    limit: `<= ${(policy.maxSliceAccuracyDrop * 100).toFixed(1)}%`,
-    ok: worstSliceDrop <= policy.maxSliceAccuracyDrop,
-    blocker: true,
-  });
+  return policy;
+}
 
-  checks.push({
-    id: 'accuracy_delta',
-    label: 'Accuracy lift vs baseline',
-    actual: `${replay.accuracyDelta >= 0 ? '+' : ''}${(replay.accuracyDelta * 100).toFixed(1)}%`,
-    limit: `>= ${(policy.minAccuracyDelta * 100).toFixed(1)}%`,
-    ok: replay.accuracyDelta >= policy.minAccuracyDelta,
-    blocker: true,
-  });
+export function evaluateGate(replay, policyOverrides = {}) {
+  checkPolicy(policyOverrides);
+  const policy = { ...DEFAULT_POLICY, ...policyOverrides };
+  const asked = (key) => Object.hasOwn(policyOverrides, key);
+  const { baseline, candidate, counts } = replay;
+  const checks = [];
+  const add = (id, label, actual, limit, ok, blocker = true) => checks.push({ id, label, actual, limit, ok, blocker, skipped: false });
+  const skip = (id, label, actual, limit) => checks.push({ id, label, actual, limit, ok: true, blocker: false, skipped: true });
+
+  add('coverage_rate', 'Cases the candidate answered', share(replay.totalEvents - candidate.missingCount, replay.totalEvents),
+    `>= ${pct(policy.minCoverageRate)}`, replay.totalEvents > 0 && candidate.coverageRate >= policy.minCoverageRate);
+
+  add('fixture_regressions', 'Broken human corrections', counts.fixture_regressed, `<= ${policy.maxFixtureRegressions}`,
+    counts.fixture_regressed <= policy.maxFixtureRegressions);
+
+  add('invariant_violations', 'Hard rules broken', candidate.invariantViolations, `<= ${policy.maxInvariantViolations}`,
+    candidate.invariantViolations <= policy.maxInvariantViolations);
+
+  const worse = counts.regressed + counts.fixture_regressed;
+  add('baseline_regressions', 'Cases that got worse', worse, `<= ${policy.maxRegressions}`, worse <= policy.maxRegressions);
+
+  let worst = null;
+  for (const [name, s] of Object.entries(replay.slices || {})) {
+    if (s.accuracyDelta < 0 && (!worst || s.accuracyDelta < worst.delta)) worst = { name, delta: s.accuracyDelta };
+  }
+  add('slice_regression', 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`,
+    !worst || -worst.delta <= policy.maxSliceAccuracyDrop + EPS);
+
+  const deltaLimit = `>= ${pct(policy.minAccuracyDelta)}`;
+  if (replay.accuracyDelta !== null) {
+    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}`, deltaLimit,
+      replay.accuracyDelta >= policy.minAccuracyDelta - EPS);
+  } else if (asked('minAccuracyDelta') && policy.minAccuracyDelta > 0) {
+    add('accuracy_delta', 'Accuracy against today', 'no right answers recorded', deltaLimit, false);
+  } else {
+    skip('accuracy_delta', 'Accuracy against today', 'no right answers recorded', deltaLimit);
+  }
 
   if (policy.requireStatSig) {
-    const p = replay.stats?.mcnemar?.pValue ?? 1;
-    const netPositive = (replay.stats?.pairedImprovements ?? 0) > (replay.stats?.pairedRegressions ?? 0);
-    checks.push({
-      id: 'mcnemar_significance',
-      label: 'Paired statistical significance (McNemar)',
-      actual: `p=${p}`,
-      limit: 'p < 0.05 (net positive)',
-      ok: netPositive && p < 0.05,
-      blocker: true,
-    });
+    const { pairedImprovements, pairedRegressions, mcnemar } = replay.stats;
+    add('mcnemar_significance', 'Better by more than chance (McNemar)', `p=${mcnemar.pValue}`, 'p < 0.05 and more better than worse',
+      pairedImprovements > pairedRegressions && mcnemar.pValue < 0.05);
   }
 
-  checks.push({
-    id: 'overconfident_errors',
-    label: 'Overconfident error rate (conf >= 0.85)',
-    actual: `${(replay.candidate.calibration.overconfidentErrorRate * 100).toFixed(1)}%`,
-    limit: `<= ${(policy.maxOverconfidentErrorRate * 100).toFixed(1)}%`,
-    ok: replay.candidate.calibration.overconfidentErrorRate <= policy.maxOverconfidentErrorRate,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'p95_latency',
-    label: 'Candidate p95 latency',
-    actual: `${replay.candidate.p95LatencyMs} ms`,
-    limit: `<= ${policy.maxP95LatencyMs} ms`,
-    ok: replay.candidate.p95LatencyMs <= policy.maxP95LatencyMs,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'p99_latency',
-    label: 'Candidate p99 tail latency',
-    actual: `${replay.candidate.p99LatencyMs} ms`,
-    limit: `<= ${policy.maxP99LatencyMs} ms`,
-    ok: replay.candidate.p99LatencyMs <= policy.maxP99LatencyMs,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'cost_budget',
-    label: 'Candidate cost per 1k events',
-    actual: `$${replay.candidate.costPer1kUsd.toFixed(2)}`,
-    limit: `<= $${policy.maxCostPer1kUsd.toFixed(2)}`,
-    ok: replay.candidate.costPer1kUsd <= policy.maxCostPer1kUsd,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'max_unit_cost',
-    label: 'Max single-event cost',
-    actual: `$${replay.candidate.maxUnitCostUsd.toFixed(4)}`,
-    limit: `<= $${policy.maxUnitCostUsd.toFixed(4)}`,
-    ok: replay.candidate.maxUnitCostUsd <= policy.maxUnitCostUsd,
-    blocker: true,
-  });
-
-  checks.push({
-    id: 'human_escalation_rate',
-    label: 'Human review queue load',
-    actual: `${(escalationRate * 100).toFixed(1)}%`,
-    limit: `<= ${(policy.maxHumanEscalationRate * 100).toFixed(0)}%`,
-    ok: escalationRate <= policy.maxHumanEscalationRate,
-    blocker: false,
-  });
-
-  const failedBlockers = checks.filter((c) => !c.ok && c.blocker);
-  const failedWarnings = checks.filter((c) => !c.ok && !c.blocker);
-
-  let verdict = 'SHIP';
-  if (failedBlockers.length > 0) {
-    verdict = 'HOLD';
-  } else if (failedWarnings.length > 0) {
-    verdict = 'ESCALATE';
+  // Sure and wrong. A limit somebody set is a limit; the built-in one only stops a version that is worse than today's.
+  {
+    const label = 'Sure but wrong (confidence >= 0.85)';
+    const now = candidate.calibration.overconfidentErrorRate;
+    const before = baseline.calibration.overconfidentErrorRate;
+    const max = policy.maxOverconfidentErrorRate;
+    if (asked('maxOverconfidentErrorRate')) {
+      if (now === null) add('overconfident_errors', label, 'no confidence recorded', `<= ${pct(max)}`, false);
+      else add('overconfident_errors', label, pct(now), `<= ${pct(max)}`, now <= max + EPS);
+    } else if (now === null || before === null) {
+      skip('overconfident_errors', label, 'confidence not recorded for both versions', `<= ${pct(max)}`);
+    } else {
+      add('overconfident_errors', label, pct(now), `<= ${pct(Math.max(max, before))}`, now <= Math.max(max, before) + EPS);
+    }
   }
+
+  // Speed and cost. Nothing recorded is "not checked", unless the policy asks for it.
+  // Gaps in the speed are never fine: the cases without a time are often the ones that ran out of it.
+  const measured = (id, label, key, field, missing, show, gapsHold = false) => {
+    const limit = `<= ${show(policy[key])}`;
+    const value = candidate[field];
+    const before = baseline[field];
+    if (value === null) {
+      if (asked(key)) add(id, label, 'not recorded', limit, false);
+      else if (before !== null) add(id, label, 'not recorded, but today\'s version has it', limit, false, false); // a person should look
+      else skip(id, label, 'not recorded', limit);
+    } else if (missing && value <= policy[key] + EPS) {
+      const gaps = `not recorded for ${missing} case${missing === 1 ? '' : 's'}`;
+      if (gapsHold || asked(key)) add(id, label, gaps, limit, false);
+      else skip(id, label, gaps, limit);
+    } else {
+      add(id, label, show(value), limit, value <= policy[key] + EPS);
+    }
+  };
+  const ms = (v) => `${v} ms`;
+  measured('p95_latency', 'Speed, 95 of 100 cases (p95)', 'maxP95LatencyMs', 'p95LatencyMs', candidate.latencyMissing, ms, true);
+  measured('p99_latency', 'Speed, 99 of 100 cases (p99)', 'maxP99LatencyMs', 'p99LatencyMs', candidate.latencyMissing, ms, true);
+  measured('cost_budget', 'Cost per 1,000 cases', 'maxCostPer1kUsd', 'costPer1kUsd', candidate.costMissing, (v) => `$${v.toFixed(2)}`);
+  measured('max_unit_cost', 'Most expensive case', 'maxUnitCostUsd', 'maxUnitCostUsd', candidate.costMissing, (v) => `$${v.toFixed(4)}`);
+
+  // These do not break anything, they ask for a person
+  add('unreviewed_changes', 'Changed answers nobody has judged', counts.unlabelled_changed, `<= ${policy.maxUnreviewedChanges}`,
+    counts.unlabelled_changed <= policy.maxUnreviewedChanges, false);
+  add('soft_violations', 'Soft rules broken', candidate.softViolations, `<= ${policy.maxSoftViolations}`,
+    candidate.softViolations <= policy.maxSoftViolations, false);
+  const escalationRate = candidate.humanEscalations / (replay.totalEvents || 1);
+  add('human_escalation_rate', 'Cases sent to a person', pct(escalationRate), `<= ${pct(policy.maxHumanEscalationRate)}`,
+    escalationRate <= policy.maxHumanEscalationRate + EPS, false);
+
+  const failed = [...checks.filter((c) => !c.ok && c.blocker), ...checks.filter((c) => !c.ok && !c.blocker)];
+  const verdict = !failed.length ? 'SHIP' : failed[0].blocker ? 'HOLD' : 'ESCALATE';
 
   return {
     verdict,
     exitCode: verdict === 'SHIP' ? 0 : 1,
     policy,
     checks,
-    reasons: [...failedBlockers, ...failedWarnings].map(
-      (c) => `${c.label}: got ${c.actual} (limit ${c.limit})`
-    ),
+    reasons: failed.map((c) => `${c.label}: got ${c.actual} (limit ${c.limit})`),
+    notChecked: checks.filter((c) => c.skipped).map((c) => `${c.label}: ${c.actual}`),
   };
 }

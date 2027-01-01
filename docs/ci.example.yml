@@ -1,21 +1,32 @@
-name: ShadowGate CI
+# Example for your own project. Put it in .github/workflows/ and change the file names.
+# Your own step before this one has to write candidate.jsonl: the new version's answers to the recorded cases.
+name: ShadowGate
 
 on:
-  push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  verify:
+  gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: jasonhyde68-coder/shadowgate
+          path: shadowgate
+          # ref: pin this to a commit you have looked at
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run offline test suite
-        run: npm test
-      - name: Verify release gates across all 3 replay scenarios
-        run: |
-          node bin/shadowgate.mjs check --scenario fraud-radar --mode safe
-          node bin/shadowgate.mjs check --scenario store-dissonance --mode safe
-          node bin/shadowgate.mjs check --scenario incident-triage --mode safe
+      # - run: your command that writes candidate.jsonl
+      - name: Compare with today's version
+        run: >
+          node shadowgate/bin/shadowgate.mjs diff
+          --baseline baseline.jsonl
+          --candidate candidate.jsonl
+          --rules rules.json
+          --policy policy.json
+          --fixtures fixtures/overrides.jsonl

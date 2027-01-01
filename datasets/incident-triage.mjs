@@ -3,7 +3,7 @@ import { runTieredRoute } from '../src/router.mjs';
 
 /**
  * Scenario 3: Production Cloud Incident & Support Triage
- * Modeled on Microsoft Cloud Incident LLM (#7), Honeycomb Hard Stuff (#17), and Airbnb Support (#134).
+ * Made-up cases, rules, costs and speeds. No real model is called.
  */
 export const INCIDENT_EVENTS = [
   {
@@ -163,7 +163,7 @@ export function candidateIncidentRegressed(e) {
 export const incidentTriageScenario = {
   id: 'incident-triage',
   title: 'Cloud Incident & Support Routing',
-  reference: 'Microsoft Cloud Incident LLM (#7) · Honeycomb (#17) · Airbnb Support (#134)',
+  reference: 'made-up example: close an alert, fix it automatically, or wake somebody?',
   events: INCIDENT_EVENTS,
   invariants: INCIDENT_INVARIANTS,
   baselineRunner: baselineIncidentRunner,

@@ -60,25 +60,25 @@ export function wilsonInterval(k, n, z = 1.959964) {
 }
 
 /**
- * Calibration metrics:
+ * Calibration metrics, over the answers that have both a right answer and a recorded confidence:
  * - brierScore: mean((confidence - outcome)^2), lower is better (0 = perfect)
- * - overconfidentErrorRate: fraction of all predictions that are WRONG with confidence >= threshold
+ * - overconfidentErrorRate: fraction of them that are WRONG with confidence >= threshold
+ * A confidence that was not recorded is not taken for certainty.
  */
 export function calibrationStats(runs, overconfThreshold = 0.85) {
-  if (!runs.length) {
-    return { brierScore: 0, overconfidentErrors: 0, overconfidentErrorRate: 0 };
-  }
+  const known = runs.filter((r) => typeof r.correct === 'boolean' && Number.isFinite(r.confidence));
+  if (!known.length) return { recorded: 0, brierScore: null, overconfidentErrors: 0, overconfidentErrorRate: null };
   let brierSum = 0;
   let overconf = 0;
-  for (const r of runs) {
-    const conf = Math.min(1, Math.max(0, Number.isFinite(r.confidence) ? r.confidence : 0));
-    const y = r.correct ? 1 : 0;
-    brierSum += (conf - y) * (conf - y);
+  for (const r of known) {
+    const conf = Math.min(1, Math.max(0, r.confidence));
+    brierSum += (conf - (r.correct ? 1 : 0)) ** 2;
     if (!r.correct && conf >= overconfThreshold) overconf++;
   }
   return {
-    brierScore: Number((brierSum / runs.length).toFixed(4)),
+    recorded: known.length,
+    brierScore: Number((brierSum / known.length).toFixed(4)),
     overconfidentErrors: overconf,
-    overconfidentErrorRate: Number((overconf / runs.length).toFixed(4)),
+    overconfidentErrorRate: overconf / known.length,
   };
 }
