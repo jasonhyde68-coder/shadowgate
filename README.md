@@ -89,6 +89,6 @@ It is not on npm. Do not install a package of this name from there.
 
 ## How it was made
 
-The problem, the rules and the decisions are mine. AI agents wrote the code. An early version could be talked into SHIP, so there is now [a test for every way that happened](test/gate-holds.test.mjs), and [a page of hand-written cases](EXPERIMENTS.md) that says what it shows and what it doesn't.
+I'm Jason Hyde. The problem, the rules and the decisions are mine. AI agents, mostly Claude and Codex, wrote the code. An early version could be talked into SHIP, so there is now [a test for every way that happened](test/gate-holds.test.mjs), and [a page of hand-written cases](EXPERIMENTS.md) that says what it shows and what it doesn't.
 
 `npm test` runs all tests. Windows PowerShell may refuse that; `npm.cmd test` works there. [MIT licence](LICENSE).
