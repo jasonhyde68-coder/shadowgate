@@ -1,0 +1,29 @@
+{
+  "name": "shadowgate",
+  "version": "0.1.0",
+  "description": "Local-first shadow-eval, tiered escalation, and human-in-the-loop CI rollout gate for production AI/ML systems.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "bin": {
+    "shadowgate": "./bin/shadowgate.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node bin/shadowgate.mjs demo",
+    "check": "node bin/shadowgate.mjs check --scenario fraud-radar",
+    "ui": "node bin/shadowgate.mjs ui"
+  },
+  "keywords": [
+    "ai-evaluation",
+    "shadow-mode",
+    "mlops",
+    "human-in-the-loop",
+    "ci-gate",
+    "llm-evals"
+  ],
+  "author": "Jason Hyde",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

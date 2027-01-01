@@ -1,0 +1,21 @@
+name: ShadowGate CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run offline test suite
+        run: npm test
+      - name: Verify release gates across all 3 replay scenarios
+        run: |
+          node bin/shadowgate.mjs check --scenario fraud-radar --mode safe
+          node bin/shadowgate.mjs check --scenario store-dissonance --mode safe
+          node bin/shadowgate.mjs check --scenario incident-triage --mode safe

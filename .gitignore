@@ -1,0 +1,4 @@
+node_modules/
+shadowgate-report.html
+fixtures/overrides.jsonl
+.DS_Store
