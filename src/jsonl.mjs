@@ -289,7 +289,7 @@ export function runJsonlDiff({
     const b = baseMap.get(c.id)?.record;
     if (!b) continue;
     if (given(c.expected) && String(c.expected) !== String(b.expected)) differs.expected.push(c.id);
-    if (given(c.stakes) && c.stakes !== (b.stakes ?? 'normal')) differs.stakes.push(c.id);
+    if (given(c.stakes) && String(c.stakes) !== String(b.stakes ?? 'normal')) differs.stakes.push(c.id);
     if (Object.entries(c.event || {}).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(b.event?.[k]))) differs.event.push(c.id);
   }
   const alike = new Map();

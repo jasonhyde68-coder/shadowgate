@@ -52,7 +52,9 @@ A model can answer the same case differently each time. **With one answer per ca
 {"id":"ord-02","run":2,"label":"REVIEW","expected":"BLOCK"}
 ```
 
-Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. A version compared with itself is held in at most 1 of 20 comparisons. `benchmarks/check-the-math.mjs` checks that chance by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. It was written by an AI agent that had not read the formula, and no difference was larger than luck allows.
+Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. When nothing really changed, luck in the right and wrong answers holds a version in at most 1 of 20 comparisons. That counts all these checks together, and it holds as long as the answers of both versions were collected in the same way. Hard rules, locked corrections and limits for speed and cost stand apart from it: one broken hard rule is enough.
+
+Two programs look at this from different sides. `benchmarks/check-the-math.mjs` checks the chance of a single drop by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. An AI agent wrote it without reading the formula, and no difference was larger than luck allows. `benchmarks/measure-misses.mjs` plays whole comparisons and counts how often a version is held: [the numbers](WHAT-IT-MISSES.md).
 
 | What happens | Verdict |
 |---|---|
@@ -151,6 +153,6 @@ The page is only reachable from your own computer.
 | `test/front-page.test.mjs` | Checks that the example on the front page still gives what it says |
 | `test/what-it-prints.test.mjs` | Checks that the cases behind a verdict are named, and that [what it misses](WHAT-IT-MISSES.md) still has the right numbers |
 | `benchmarks/measure-misses.mjs` | Makes those numbers |
-| `benchmarks/check-the-math.mjs` | Checks the chance of a drop without its formula. Takes over a minute |
+| `benchmarks/check-the-math.mjs` | Checks the chance of a single drop without its formula. Takes a minute or two |
 
 `npm test` runs all tests. Windows PowerShell may refuse to run `npm`; use `npm.cmd` there. [MIT licence](../LICENSE).

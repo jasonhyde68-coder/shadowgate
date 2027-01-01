@@ -113,3 +113,11 @@ test('the report shows the group name that was given, also when it is 0', () => 
   assert.match(out.stdout, /"stakes": ?0/);
   assert.doesNotMatch(out.stdout, /"stakes": ?"normal"/);
 });
+
+test('group 1 and group "1" are one group everywhere', () => {
+  const rows = often('a', 8).map((r, i) => ({ ...r, group: i % 2 ? '1' : 1 }));
+  const out = diff(rows, rows.map((r) => ({ ...r, group: '1' })));
+  assert.match(out, /\[SHIP\]/);
+  assert.doesNotMatch(out, /another group/);
+  assert.match(diff(rows, rows.map((r) => ({ ...r, group: '2' }))), /another group/);
+});
