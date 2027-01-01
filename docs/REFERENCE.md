@@ -63,7 +63,7 @@ Do this for both versions. Then a drop only counts when it is larger than sharin
 
 What it cannot do:
 
-- **Notice small damage in one case.** If a case that was always right becomes right half the time, 6 answers show it in about 1 of 10 comparisons.
+- **Notice small damage in one case.** If a case that was always right becomes right half the time, 8 answers show it in about 1 of 6 comparisons, 20 answers in about 9 of 10. [All the numbers](WHAT-IT-MISSES.md).
 - **See copies.** Answers from a cache, or one answer pasted six times, look like certainty. You are told when today's answers never differ.
 
 A program that always gives the same answer needs only one per case.
@@ -148,5 +148,7 @@ The page is only reachable from your own computer.
 | `test/gate-holds.test.mjs` | One test for every way the gate was once fooled |
 | `test/several-answers.test.mjs` | Several answers per case |
 | `test/front-page.test.mjs` | Checks that the example on the front page still gives what it says |
+| `test/what-it-prints.test.mjs` | Checks that the cases behind a verdict are named, and that [what it misses](WHAT-IT-MISSES.md) still has the right numbers |
+| `benchmarks/measure-misses.mjs` | Makes those numbers |
 
 `npm test` runs all tests. [MIT licence](../LICENSE).

@@ -32,7 +32,7 @@ test('the table on the front page is counted from the files', () => {
 });
 
 test('every link on the pages leads somewhere', () => {
-  for (const file of ['README.md', 'docs/REFERENCE.md', 'examples/model-swap/README.md', 'EXPERIMENTS.md']) {
+  for (const file of ['README.md', 'docs/REFERENCE.md', 'docs/WHAT-IT-MISSES.md', 'examples/model-swap/README.md', 'EXPERIMENTS.md']) {
     for (const [, to] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\((?!https?:)([^)#]+)[^)]*\)/g)) assert.ok(fs.existsSync(path.join(root, path.dirname(file), to)), `${file}: ${to}`);
   }
 });

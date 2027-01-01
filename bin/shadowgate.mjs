@@ -101,6 +101,30 @@ function runOwnData(flags, fixturesPath, fixturesRequired) {
 
 const pct = (x) => (x === null ? 'not known' : `${(x * 100).toFixed(1)}%`);
 
+/** Names come from the data. Without control characters, so that one cannot rewrite what the screen says. */
+const plain = (v) => String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
+const SHOWN = 10;
+
+/** The cases behind the verdict, worst kind first: which one, and what happened to it. */
+function casesToLookAt(replay) {
+  const times = (v) => `${v.right} of ${v.of}`;
+  const rules = (v) => v.violations.map((x) => x.code).join(', ');
+  const kinds = [[], [], [], [], []];
+  for (const r of replay.rows) {
+    const { baseline: was, candidate: now } = r;
+    const worse = replay.repeated ? r.clear === 'worse' : r.comparable && !now.missing && was.correct && !now.correct;
+    const change = replay.repeated ? `right ${was.missing ? 'not asked' : times(was)} today, ${times(now)} now` : `${was.missing ? 'not asked' : was.says} today, ${now.says} now${r.expected === undefined ? '' : `, right is ${r.expected}`}`;
+    if (r.status === 'fixture_regressed') kinds[0].push([r.id, `a correction is broken: ${change}`]);
+    else if (r.status === 'invariant_violated') kinds[1].push([r.id, `breaks ${rules(now)}: ${change}`]);
+    else if (r.status === 'missing_candidate') kinds[3].push([r.id, now.missing ? 'no answer' : `${now.answers.filter((a) => a.missing).length} of ${now.of} answers missing`]);
+    else if (worse) kinds[2].push([r.id, change]);
+    else if (r.status === 'unlabelled_changed') kinds[4].push([r.id, `${was.missing ? 'not asked' : was.says} today, ${now.says} now, nobody has said what is right`]);
+    else if (now.violations.length) kinds[4].push([r.id, `soft rule ${rules(now)}`]);
+  }
+  const all = kinds.flat().map(([id, what]) => plain(`${id}: ${what}`));
+  return all.length > SHOWN ? [...all.slice(0, SHOWN), `and ${all.length - SHOWN} more. --report out.html shows them all`] : all;
+}
+
 function printSummary({ sc, replay, gate, notes, name }) {
   const c = replay.candidate;
   console.log(`\n[${gate.verdict}] ${sc.title} (${sc.id} · candidate=${name})`);
@@ -120,6 +144,7 @@ function printSummary({ sc, replay, gate, notes, name }) {
   if (Object.keys(c.tierCounts).some((t) => t !== 'candidate')) console.log(`  Routing:   ${JSON.stringify(c.tierCounts)}`);
   const list = (title, items) => items.length && console.log(`  ${title}:\n${items.map((r) => `    - ${r}`).join('\n')}`);
   list(gate.verdict === 'ESCALATE' ? 'A person has to look' : 'Blockers', gate.reasons);
+  if (gate.verdict !== 'SHIP') list('Look at', casesToLookAt(replay));
   list('Not checked', gate.notChecked);
   list('Notes', notes);
 }

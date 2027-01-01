@@ -35,6 +35,9 @@ node bin/shadowgate.mjs diff --baseline examples/model-swap/today.jsonl --candid
   Blockers:
     - Cases that clearly got worse: got 2 (limit <= 0)
     - Worst clear drop in one group: got -43.8% (things it can't see) (limit <= 5.0%)
+  Look at:
+    - radishes-right-now: right 7 of 8 today, 0 of 8 now
+    - garlic-rotting: right 8 of 8 today, 2 of 8 now
 ```
 
 Now compare today's model with itself, asked a second time:
@@ -44,6 +47,8 @@ node bin/shadowgate.mjs diff --baseline examples/model-swap/today.jsonl --candid
 ```
 
 The score drops further this time, from 89.4% to 86.9%, and the answer is still **SHIP**. Nothing clearly got worse: the same model just answers a little differently each time.
+
+**How it tells the two apart:** it works out how often mixing up the recorded answers between the two versions would look this bad by luck. Only when that is rare does a drop count. That is an exact permutation test for each question, each group and the whole, corrected for how many there are. A model compared with itself is held in at most 1 of 20 comparisons.
 
 [How the test was done, and what is weak about it](examples/model-swap/README.md)
 
@@ -58,12 +63,12 @@ The score drops further this time, from 89.4% to 86.9%, and the answer is still 
    ```
 
    `label` is how the answer was judged, `expected` is how it should be, and `stakes` is the group it belongs to.
-4. **Compare the two files** with the command above.
+4. **Compare the two files** with the command above. Add `--report report.html` for a page with every question and every answer.
 
 | Verdict | Meaning |
 |---|---|
 | `SHIP` | Everything that could be checked has passed. What could not be checked is listed |
-| `ESCALATE` | Nothing is broken, but a person has to look first |
+| `ESCALATE` | Nothing is broken, but a person has to look first: too few answers to be sure, or a changed answer that nobody has judged |
 | `HOLD` | Something clearly got worse, or a limit was broken |
 
 Only `SHIP` ends with exit code 0, so it can stop a release by itself. It runs on your computer and sends nothing anywhere.
@@ -74,7 +79,7 @@ Hard rules, limits for speed and cost, locked corrections and use in CI are in t
 
 - **It doesn't judge answers.** You bring them already judged, and that is most of the work. If your judging misses a made-up detail, so does ShadowGate.
 - **SHIP is not proof.** It only knows the questions you asked.
-- **It can miss small damage.** A question that was always answered well and now fails half the time can slip through with eight answers.
+- **It misses small damage.** One question that was always answered well and now fails half the time slips through about 5 times out of 6, with eight answers. One that breaks completely does not. [What it catches and misses, measured](docs/WHAT-IT-MISSES.md)
 - **It has only been tried on one real product,** with twenty questions. How versions did after a release has not been measured.
 
 It is not on npm. Do not install a package of this name from there.
