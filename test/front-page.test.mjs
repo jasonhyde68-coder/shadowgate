@@ -32,6 +32,20 @@ test('the table on the front page is counted from the files', () => {
   assert.ok(page.includes(`| The ${m} about ${group} | **${a}** | **${b}** |`));
 });
 
+test('the two lines on the front page work, and the report shows what was asked and answered', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadowgate-lines-'));
+  try {
+    const rows = page.match(/```json\r?\n([\s\S]*?)```/)[1].trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert.deepEqual(rows.map((r) => r.label === r.expected), [true, false], 'one right answer and one wrong one');
+    const file = path.join(dir, 'a.jsonl');
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n'));
+    const report = path.join(dir, 'r.html');
+    assert.notEqual(run('diff', '--baseline', file, '--candidate', file, '--report', report).status, 2);
+    const html = fs.readFileSync(report, 'utf8').replaceAll('&#39;', "'");
+    for (const text of [rows[0].question, rows[0].answer, rows[1].answer]) assert.ok(html.includes(text), text);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('every link on the pages leads somewhere', () => {
   for (const file of ['README.md', 'docs/REFERENCE.md', 'docs/WHAT-IT-MISSES.md', 'examples/model-swap/README.md', 'EXPERIMENTS.md']) {
     for (const [, to] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\((?!https?:)([^)#]+)[^)]*\)/g)) assert.ok(fs.existsSync(path.join(root, path.dirname(file), to)), `${file}: ${to}`);

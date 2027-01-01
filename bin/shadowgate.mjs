@@ -7,7 +7,7 @@ import { runShadowReplay } from '../src/replay.mjs';
 import { evaluateGate } from '../src/gate.mjs';
 import { loadFixtures, createFixtureFromOverride, saveFixture, removeFixture, knownLabel } from '../src/fixtures.mjs';
 import { renderTriageHtml } from '../src/report.mjs';
-import { casesBehind } from '../src/words.mjs';
+import { casesBehind, casesLower } from '../src/words.mjs';
 import { loadJsonl, byCase, recordedCase, runJsonlDiff } from '../src/jsonl.mjs';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -106,8 +106,8 @@ const pct = (x) => (x === null ? 'not known' : `${(x * 100).toFixed(1)}%`);
 const plain = (v) => String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
 const SHOWN = 10;
 
-function casesToLookAt(replay, gate) {
-  const all = casesBehind(replay, gate).map(({ row, what }) => plain(`${row.id}: ${what}`));
+function named(cases) {
+  const all = cases.map(({ row, what }) => plain(`${row.id}: ${what}`));
   return all.length > SHOWN ? [...all.slice(0, SHOWN), `and ${all.length - SHOWN} more. --report out.html shows them all`] : all;
 }
 
@@ -130,7 +130,9 @@ function printSummary({ sc, replay, gate, notes, name }) {
   if (Object.keys(c.tierCounts).some((t) => t !== 'candidate')) console.log(`  Routing:   ${JSON.stringify(c.tierCounts)}`);
   const list = (title, items) => items.length && console.log(`  ${title}:\n${items.map((r) => `    - ${r}`).join('\n')}`);
   list(gate.verdict === 'ESCALATE' ? 'A person has to look' : 'Blockers', gate.reasons);
-  if (gate.verdict !== 'SHIP') list('Look at', casesToLookAt(replay, gate));
+  const behind = gate.verdict === 'SHIP' ? [] : casesBehind(replay, gate);
+  list('Look at', named(behind));
+  list('Lower, but that can be chance', named(casesLower(replay).filter(({ row }) => !behind.some((b) => b.row === row))));
   list('Not checked', gate.notChecked);
   list('Notes', notes);
 }

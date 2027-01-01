@@ -33,6 +33,8 @@ One JSON object per line. Only `id` and `label` are required.
 
 **The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told. `stakes` is an older name for `group` and still works. A case without a group counts in the group `normal`, and `1` and `"1"` are the same group.
 
+`question` and `answer` are the texts, and change no verdict. The report shows them, so that you can read what was said: each different answer once, the wrong ones first. `summary` and `reason` are older names for them.
+
 | What is missing | What happens |
 |---|---|
 | A case in the candidate file | It counts as not answered: HOLD |

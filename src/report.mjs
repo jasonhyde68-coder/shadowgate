@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { capital, casesBehind, count, whyInWords } from './words.mjs';
+import { capital, casesBehind, casesLower, count, whyInWords } from './words.mjs';
 
 function esc(s) {
   return String(s ?? '')
@@ -85,12 +85,20 @@ function marks(side) {
   return `<div class="marks" aria-hidden="true">${'<i class="yes"></i>'.repeat(side.right)}${'<i></i>'.repeat(side.of - side.right)}</div>`;
 }
 
+/** What was said, each different answer once, the wrong ones first. */
+function saidHtml(side) {
+  const said = new Map(side.answers.filter((a) => a.reason && !a.missing).sort((a, b) => (a.correct === false ? 0 : 1) - (b.correct === false ? 0 : 1)).map((a) => [`${a.label}\n${a.reason}`, a]));
+  const all = [...said.values()].map((a) => `<li><b>${esc(a.label)}</b> ${esc(a.reason)}</li>`);
+  return all.length ? `<ul class="said">${all.slice(0, FIRST).join('')}${all.length > FIRST ? `<li>and ${all.length - FIRST} more</li>` : ''}</ul>` : '';
+}
+
 function answerHtml(title, side) {
-  const more = [side.reason, side.trail?.length ? side.trail.map((t) => `${t.tier} (${t.label})`).join(' → ') : '', ms(side.latencyMs), usd(side.costUsd)].filter(Boolean);
+  const more = [side.of > 1 ? '' : side.reason, side.trail?.length ? side.trail.map((t) => `${t.tier} (${t.label})`).join(' → ') : '', ms(side.latencyMs), usd(side.costUsd)].filter(Boolean);
   return `<div>
               <div class="k">${title}</div>
               ${marks(side)}
               <div class="v">${esc(side.says)}</div>
+              ${side.of > 1 ? saidHtml(side) : ''}
               ${more.length ? `<div class="why">${more.map(esc).join(' · ')}</div>` : ''}
             </div>`;
 }
@@ -101,19 +109,19 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
 
   const why = whyInWords(gate, replay);
   const unsure = gate.checks.filter((c) => c.skipped).length;
-  const lower = replay.repeated?.lower || 0;
+  const behind = casesBehind(replay, gate);
+  const top = new Map(behind.slice(0, FIRST).map(({ row, short }) => [row, short]));
+  const lower = casesLower(replay).map(({ row }) => row).filter((r) => !behind.some((b) => b.row === r));
+  const after = new Set([...behind.slice(FIRST).map(({ row }) => row), ...lower, ...replay.rows.filter((r) => !top.has(r))]);
+
   const more = [
     ...(gate.verdict === 'ESCALATE' ? ['A person has to look at this before it goes out.'] : []),
     ...(gate.checks.some((c) => c.id === 'enough_answers' && !c.ok) ? [`About ${count(replay.repeated.blind.needed, 'answer')} to each question would show it.`] : []),
     ...why.also.map((s) => `${capital(s)}.`),
-    ...(gate.verdict === 'SHIP' && lower ? [`${capital(count(lower, 'question'))} scored lower, but that can be chance.`] : []),
+    ...(lower.length ? [`${capital(count(lower.length, top.size ? 'more question' : 'question'))} scored lower, but that can be chance.`] : []),
     ...(gate.verdict === 'SHIP' && !replay.repeated ? ['Each question was asked only once. If the answers vary, a fault can slip through.'] : []),
     ...(gate.verdict === 'SHIP' && unsure ? [`${capital(count(unsure, 'check'))} could not be made, see below.`] : []),
   ];
-
-  const behind = casesBehind(replay, gate);
-  const top = new Map(behind.slice(0, FIRST).map(({ row, short }) => [row, short]));
-  const after = new Set([...behind.slice(FIRST).map(({ row }) => row), ...replay.rows.filter((r) => !top.has(r))]);
 
   const limit = (s) => String(s).replace(/^<= /, 'at most ').replace(/^>= /, 'at least ');
   const state = (c) => (c.skipped ? ['skip', 'not checked'] : c.ok ? ['ok', 'passed'] : c.blocker ? ['fail', 'failed'] : ['warn', 'look']);
@@ -294,6 +302,8 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .marks i { flex: 0 1 1.1rem; height: 0.8rem; border-radius: 2px; border: 1.5px solid var(--terra); }
     .marks .yes { background: var(--sage); border-color: var(--sage); }
     .why { color: var(--muted); }
+    .said { margin: 0.35rem 0; padding-left: 1.1rem; }
+    .said b { font-family: var(--mono); font-size: 0.75rem; font-weight: 600; }
     .right { margin-bottom: 0.55rem; }
     .cli-hint { color: var(--muted); }
     .cli-hint summary { cursor: pointer; }

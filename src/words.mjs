@@ -45,6 +45,13 @@ export function casesBehind(replay, gate) {
   return kinds.flat();
 }
 
+/** Scored lower, but chance explains it. The largest drop first. */
+export function casesLower(replay) {
+  const drop = (r) => r.baseline.right / r.baseline.of - r.candidate.right / r.candidate.of;
+  return replay.rows.filter((r) => r.status === 'maybe_worse').sort((a, b) => drop(b) - drop(a))
+    .map((row) => ({ row, what: `right ${row.baseline.right} of ${row.baseline.of} today, ${row.candidate.right} of ${row.candidate.of} now` }));
+}
+
 /** One failed check as a sentence. Says only what the check knows: a missing number is not a slow or an expensive version. */
 function sentence(check, { replay, policy }) {
   const { counts, candidate, baseline } = replay;
@@ -64,7 +71,8 @@ function sentence(check, { replay, policy }) {
       return `${count(counts.got_worse, 'question')} ${clearly}got worse`;
     case 'slice_regression': {
       const s = replay.slices[check.group];
-      return `the group “${check.group}” ${clearly}dropped, from ${pct(s.baselineAccuracy)} to ${pct(s.candidateAccuracy)} right`;
+      const who = Object.keys(replay.slices).length === 1 ? 'the overall score' : `the group “${check.group}”`; // one group is everything
+      return `${who} ${clearly}dropped, from ${pct(s.baselineAccuracy)} to ${pct(s.candidateAccuracy)} right`;
     }
     case 'accuracy_delta':
       if (replay.accuracyDelta === null) return 'no right answers were recorded';

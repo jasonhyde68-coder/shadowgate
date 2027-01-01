@@ -33,7 +33,7 @@ function look(base, cand, policy) {
 test('the example: the verdict in words, the two questions behind it, and the other 18 below the checks', () => {
   const r = look('examples/model-swap/today.jsonl', 'examples/model-swap/new-model.jsonl');
   assert.equal(r.title, 'HOLD: two questions clearly got worse');
-  assert.deepEqual(r.also, ["The group “things it can't see” clearly dropped, from 96.9% to 53.1% right."]);
+  assert.deepEqual(r.also, ["The group “things it can't see” clearly dropped, from 96.9% to 53.1% right.", 'Three more questions scored lower, but that can be chance.']);
   assert.deepEqual(r.first, ['radishes-right-now', 'garlic-rotting']);
   assert.match(r.above, /Right 7 of 8 today, 0 of 8 now/);
   assert.match(r.below, /The other 18 questions/);
@@ -142,4 +142,23 @@ test('slow and unmeasured cases appear ahead of the checks', () => {
     const r = look(base,base.map((x,i) => i>=128 ? {...x,...change} : x));
     assert.deepEqual(r.first,names(20).slice(16));
   }
+});
+
+test('what was answered is shown, wrong answers first, and maybe-chance questions lead the rest', () => {
+  const say = (rows, right, wrong) => rows.map((r) => ({ ...r, question: 'Is ' + r.id + ' fine?', answer: r.label === 'OK' ? right : wrong + (r.run > 6 ? ' Twice.' : '') }));
+  const base = names(6).flatMap((id) => often(id, 8));
+  const cand = names(6).flatMap((id, i) => often(id, i === 0 ? 2 : i === 5 ? 6 : 8));
+  const r = look(say(base, 'I cannot see that.', ''), say(cand, 'I cannot see that.', 'It looks healthy.'));
+  assert.deepEqual(r.first, ['q0']);
+  assert.match(r.above, /Is q0 fine\?/);
+  const now = r.above.split('New version')[1];
+  assert.ok(now.indexOf('It looks healthy.') < now.indexOf('I cannot see that.'), 'wrong ones first');
+  assert.equal(now.split('It looks healthy.').length, 3, 'each different answer once');
+  assert.equal(r.rest[0], 'q5');
+  assert.ok(r.also.includes('One more question scored lower, but that can be chance.'), r.also.join(' | '));
+});
+
+test('without groups there is no talk of a group', () => {
+  const r = look(names(4).flatMap((id) => often(id, 8)), names(4).flatMap((id, i) => often(id, i ? 8 : 0)));
+  assert.deepEqual(r.also, ['The overall score clearly dropped, from 100.0% to 75.0% right.']);
 });

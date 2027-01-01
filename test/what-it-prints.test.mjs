@@ -121,3 +121,13 @@ test('group 1 and group "1" are one group everywhere', () => {
   assert.doesNotMatch(out, /another group/);
   assert.match(diff(rows, rows.map((r) => ({ ...r, group: '2' }))), /another group/);
 });
+
+test('a drop that may be chance is named too, the largest first, and apart from what clearly got worse', () => {
+  const rows = (...right) => right.flatMap((r, i) => often('q' + i, r));
+  const held = diff(rows(8, 8, 8, 8), rows(0, 7, 4, 8));
+  assert.deepEqual(lookAt(held), ['q0: right 8 of 8 today, 0 of 8 now']);
+  assert.match(held, /Lower, but that can be chance:\r?\n\s+- q2: right 8 of 8 today, 4 of 8 now\r?\n\s+- q1: right 8 of 8 today, 7 of 8 now\r?\n/);
+  const ships = diff(rows(8, 7, 8, 8), rows(7, 8, 8, 8));
+  assert.match(ships, /\[SHIP\][\s\S]*Lower, but that can be chance:\r?\n\s+- q0: right 8 of 8 today, 7 of 8 now/);
+  assert.doesNotMatch(diff(rows(8, 8), rows(8, 8)), /can be chance:/);
+});

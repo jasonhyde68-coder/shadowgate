@@ -45,6 +45,9 @@ export function loadJsonl(filePath) {
       if (given(obj.stakes) && String(obj.stakes) !== String(obj.group)) throw new Error(`"group" and "stakes" in ${where} are two names for the same thing, and say something different`);
       obj.stakes = obj.group;
     }
+    // What was asked and what was said, for the report. "summary" and "reason" are the older names.
+    if (!given(obj.summary) && typeof obj.question === 'string') obj.summary = obj.question;
+    if (!given(obj.reason) && typeof obj.answer === 'string') obj.reason = obj.answer;
     obj.id = String(obj.id);
     // The same case again is a mistake, unless somebody numbered the answers: "run": 1, "run": 2 and so on.
     if (given(obj.run) && !['string', 'number'].includes(typeof obj.run)) throw new Error(`"run" in ${where} must be a number or a name`);
