@@ -34,7 +34,7 @@ export function casesBehind(replay, gate) {
     else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > gate.policy.maxUnitCostUsd)) put(3, 'over the cost limit for one answer');
     else if (failed.has('overconfident_errors') && now.answers.some(a => a.correct === false && a.confidence >= 0.85)) put(3, 'wrong while it was sure');
     else if (failed.has('overconfident_errors') && now.answers.some(a => !a.missing && a.correct !== null && a.confidence === null)) put(3, 'confidence not recorded');
-    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'above the allowed average cost per answer');
+    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'costs more than the average may be');
     else if ((failed.has('cost_budget') || failed.has('max_unit_cost')) && now.answers.some(a => !a.missing && a.costUsd === null)) put(3, 'cost not recorded');
     else if ((failed.has('p95_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP95LatencyMs)) ||
       (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP99LatencyMs))) put(3, 'slower than the limit');

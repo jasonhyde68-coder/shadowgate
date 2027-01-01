@@ -7,7 +7,7 @@ Every setting and file format. For what ShadowGate is and why it exists, start a
 | Verdict | Exit code | Meaning |
 |---|---|---|
 | `SHIP` | 0 | Every check that could be made has passed. What could not be checked is listed. |
-| `ESCALATE` | 1 | A check requires human review, but no check requires a hold. For example, a soft rule may have been broken. |
+| `ESCALATE` | 1 | Nothing that stops a release, but a person has to look first. For example, a soft rule was broken. |
 | `HOLD` | 1 | A limit was broken. |
 | | 2 | It could not be checked: a file is missing, or a setting is mistyped. |
 
@@ -31,15 +31,15 @@ One JSON object per line. Only `id` and `label` are required.
 {"id":"ord-02","label":"BLOCK","expected":"BLOCK","group":"high","confidence":0.93,"latencyMs":34,"costUsd":0.0012,"event":{"amountUsd":2300,"velocity1h":4}}
 ```
 
-**The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. ShadowGate reports conflicting candidate values for these three fields and ignores them. It does not compare question wording. `stakes` is an older name for `group` and still works. A case without a group counts in the group `normal`, and `1` and `"1"` are the same group.
+**The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it says something else in one of these three, that is not used, and you are told. The wording of a question is not compared. `stakes` is an older name for `group` and still works. A case without a group counts in the group `normal`, and `1` and `"1"` are the same group.
 
-`question` and `answer` are optional display text. They do not change the verdict. The report uses the first nonempty question from the baseline for each id. For each question and version it shows each distinct label and answer pair once, wrong answers first. Older files may use `summary` and `reason`, which take precedence when present. Rules can read the recorded `summary`, so use `question` for display alone.
+`question` and `answer` are texts to read, and change no verdict. The report takes the question from the baseline file and shows each different answer once, the wrong ones first. The older names are `summary` and `reason`. If a line has both, the older one is shown. A rule can look at `summary`, but not at `question`.
 
 | What is missing | What happens |
 |---|---|
 | A case in the candidate file | It counts as not answered: HOLD |
 | A case in the baseline file | It is not compared, and you are told |
-| The right answer | It never counts as right. A change in labels triggers ESCALATE by default |
+| The right answer | It never counts as right. If the answer changed: ESCALATE |
 | Speed or cost everywhere | Listed as not checked. HOLD if your policy sets that limit, ESCALATE if today's version has it |
 | Speed for some cases | HOLD. Those are often the ones that ran out of time |
 | Cost for some cases | ESCALATE if today's version has all of them. HOLD if your policy sets a limit |
@@ -54,17 +54,17 @@ A model can answer the same case differently each time. **With one answer per ca
 {"id":"ord-02","run":2,"label":"REVIEW","expected":"BLOCK"}
 ```
 
-Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. The default accuracy checks together aim to hold an unchanged version by chance at most once in 20 comparisons. That only works when the answers don't depend on each other. So ask both versions in the same way, and at the same time: an hour in which a service does badly should hit both. Hard rules, locked corrections and limits for speed and cost stand apart from it: one broken hard rule is enough.
+Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. The limits are set so that luck alone holds an unchanged version in at most 1 of 20 comparisons, all these checks together. That only works when the answers don't depend on each other. So ask both versions in the same way, and at the same time: an hour in which a service does badly should hit both. Hard rules, locked corrections and limits for speed and cost stand apart from it: one broken hard rule is enough.
 
 Two programs look at this from different sides. `benchmarks/check-the-math.mjs` checks the chance of a single drop by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. An AI agent wrote it without reading the formula, and no difference was larger than luck allows. With uneven numbers of answers the chance is not added up one by one but comes close: `node benchmarks/check-the-math.mjs 50 7 20` checks that part, with up to 20 answers. `benchmarks/measure-misses.mjs` plays whole comparisons and counts how often a version is held: [the numbers](WHAT-IT-MISSES.md).
 
-With the default limits, these checks work as follows. A HOLD takes priority over a request for review.
+With the usual limits:
 
 | What happens | Verdict |
 |---|---|
 | One case clearly breaks, one group or the whole clearly drops | HOLD |
 | Too few answers to notice one case breaking completely | ESCALATE, with about how many you need. Often 5 to 8 |
-| A case scores lower, but that can be chance | It cannot cause a HOLD on its own. Several small drops can add up to a clear group or overall drop |
+| A case scores lower, but that can be chance | It is listed, and holds nothing by itself. Several together can add up to a clear drop of a group or the whole |
 | A hard rule is broken, or a human correction is wrong, even once | HOLD |
 | Some answers of a case are missing | HOLD |
 
