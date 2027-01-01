@@ -55,6 +55,7 @@ function summarizeRuns(runs, cases, repeated) {
     totalCostUsd: costs.length ? Number(totalCost.toFixed(6)) : null,
     maxUnitCostUsd: costs.length ? costs.reduce((a, b) => Math.max(a, b), 0) : null,
     costPer1kUsd: costs.length ? Number(((totalCost / costs.length) * 1000).toFixed(4)) : null,
+    confidenceMissing: present.filter(r => r.correct !== null && r.confidence === null).length,
     calibration: calibrationStats(runs),
     tierCounts,
   };
@@ -152,8 +153,8 @@ function readAnswer(out, event, expected, invariants, fallbackTier) {
 
 /** With several answers, a case is only better or worse when chance does not explain it. */
 function repeatedStatus({ baseline: base, candidate: cand, isLockedFixture: locked, comparable }, clear) {
-  if (cand.short) return 'missing_candidate';
   if (locked && !cand.correct) return 'fixture_regressed';
+  if (cand.short) return 'missing_candidate';
   if (cand.violations.some(isHard)) return 'invariant_violated';
   if (cand.correct === null) return base.missing || shifted(base, cand) ? 'unlabelled_changed' : 'unlabelled_same';
   if (!comparable) return 'locked_pass';
@@ -165,8 +166,8 @@ function repeatedStatus({ baseline: base, candidate: cand, isLockedFixture: lock
 
 function statusOf({ base, cand, locked, labelled }) {
   const broken = cand.violations.some(isHard);
-  if (cand.missing) return 'missing_candidate';
   if (locked && !cand.correct) return 'fixture_regressed';
+  if (cand.missing) return 'missing_candidate';
   if (broken) return 'invariant_violated';
   if (!labelled) return !base.missing && sameLabel(base.label, cand.label) ? 'unlabelled_same' : 'unlabelled_changed';
   if (base.missing) return cand.correct ? 'locked_pass' : 'fixture_regressed';
