@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const run = (...args) => spawnSync(process.execPath, ['bin/shadowgate.mjs', ...args], { cwd: root, encoding: 'utf8' });
-const page = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const page = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replaceAll('\r\n', '\n'); // Git on Windows changes the line endings
 const swap = (to) => run('diff', '--baseline', 'examples/model-swap/today.jsonl', '--candidate', `examples/model-swap/${to}.jsonl`);
 
 test('the example on the front page gives what the page says', () => {
