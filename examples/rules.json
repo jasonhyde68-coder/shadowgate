@@ -1,0 +1,13 @@
+[
+  {
+    "code": "HIGH_VALUE_VELOCITY_APPROVE",
+    "severity": "hard",
+    "whenLabel": "APPROVE",
+    "message": "Never auto-approve >= $1,500 when velocity >= 4/hr on a new device",
+    "all": [
+      { "field": "amountUsd", "op": ">=", "value": 1500 },
+      { "field": "velocity1h", "op": ">=", "value": 4 },
+      { "field": "newDevice", "op": "truthy" }
+    ]
+  }
+]

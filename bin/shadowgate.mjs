@@ -7,6 +7,7 @@ import { runShadowReplay } from '../src/replay.mjs';
 import { evaluateGate } from '../src/gate.mjs';
 import { loadFixtures, createFixtureFromOverride, saveFixture } from '../src/fixtures.mjs';
 import { renderTriageHtml } from '../src/report.mjs';
+import { runJsonlDiff } from '../src/jsonl.mjs';
 
 const DEFAULT_FIXTURES_PATH = path.resolve(process.cwd(), 'fixtures', 'overrides.jsonl');
 
@@ -90,6 +91,54 @@ if (cmd === 'demo') {
   );
   console.log(`\nWrote visual triage report: ${outHtml}`);
   process.exit(0);
+}
+
+if (cmd === 'diff') {
+  if (!flags.baseline || !flags.candidate) {
+    console.error(
+      'Usage: shadowgate diff --baseline <file.jsonl> --candidate <file.jsonl> [--rules rules.json] [--policy policy.json] [--fixtures overrides.jsonl] [--report out.html] [--json]'
+    );
+    process.exit(2);
+  }
+  const res = runJsonlDiff({
+    baselinePath: path.resolve(flags.baseline),
+    candidatePath: path.resolve(flags.candidate),
+    rulesPath: flags.rules ? path.resolve(flags.rules) : null,
+    policyPath: flags.policy ? path.resolve(flags.policy) : null,
+    fixturesPath: flags.fixtures ? path.resolve(flags.fixtures) : null,
+    scenario: flags.scenario || 'jsonl-diff',
+  });
+  const scMeta = {
+    id: res.replay.scenario,
+    title: `JSONL Shadow Diff (${path.basename(flags.baseline)} -> ${path.basename(flags.candidate)})`,
+    reference: `baseline=${flags.baseline} · candidate=${flags.candidate}`,
+  };
+  if (flags.report) {
+    const outPath = path.resolve(flags.report);
+    fs.writeFileSync(
+      outPath,
+      renderTriageHtml({
+        scenarioMeta: scMeta,
+        replay: res.replay,
+        gate: res.gate,
+        candidateMode: path.basename(flags.candidate),
+        interactive: false,
+      }),
+      'utf8'
+    );
+  }
+  if (flags.json) {
+    console.log(JSON.stringify({ gate: res.gate, unmatchedIds: res.unmatchedIds, summary: res.replay }, null, 2));
+  } else {
+    printSummary({ sc: scMeta, replay: res.replay, gate: res.gate }, 'jsonl');
+    if (res.unmatchedIds.length) {
+      console.log(`  Unmatched IDs skipped: ${res.unmatchedIds.join(', ')}`);
+    }
+    if (flags.report) {
+      console.log(`  Report written: ${path.resolve(flags.report)}`);
+    }
+  }
+  process.exit(res.gate.exitCode);
 }
 
 if (cmd === 'check') {
@@ -203,6 +252,6 @@ if (cmd === 'ui') {
     console.log(`ShadowGate Triage UI running at http://127.0.0.1:${port}`);
   });
 } else {
-  console.error(`Unknown command "${cmd}". Commands: demo, check, report, override, ui`);
+  console.error(`Unknown command "${cmd}". Commands: demo, diff, check, report, override, ui`);
   process.exit(2);
 }

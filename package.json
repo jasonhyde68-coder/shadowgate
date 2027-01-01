@@ -1,6 +1,6 @@
 {
   "name": "shadowgate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first shadow-eval, tiered escalation, and human-in-the-loop CI rollout gate for production AI/ML systems.",
   "type": "module",
   "main": "src/index.mjs",

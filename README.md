@@ -19,7 +19,11 @@ Across hundreds of real-world production ML systems (Stripe Radar, DoorDash, Ins
 # 1. Run the offline unit & integration test suite
 npm test
 
-# 2. Run all 3 built-in real-world replay scenarios (safe tiered router vs regressed candidate)
+# 2. Diff ANY two JSONL trace exports (Python, Go, Node, etc.) with declarative JSON rules & CI policy
+node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-good.jsonl --rules examples/rules.json --policy examples/policy.json
+node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate examples/candidate-bad.jsonl --rules examples/rules.json --policy examples/policy.json --report diff-report.html
+
+# 3. Run all 3 built-in real-world replay scenarios (safe tiered router vs regressed candidate)
 npm run demo
 
 # 3. Run a CI rollout gate check (exits 0 on SHIP, 1 on HOLD)
@@ -48,4 +52,5 @@ npm run ui
 - `src/replay.mjs` — Shadow-replay & counterfactual diff engine comparing live baseline vs. candidate + locked fixtures.
 - `src/gate.mjs` — Explicit `SHIP` / `HOLD` / `ESCALATE` policy gate with CI exit codes.
 - `src/fixtures.mjs` — JSONL store turning expert overrides into permanent regression tests.
+- `src/jsonl.mjs` — Language-agnostic JSONL trace loader, declarative JSON rule compiler, and `shadowgate diff` runner.
 - `src/report.mjs` — Self-contained single-screen Daylight visual triage UI.

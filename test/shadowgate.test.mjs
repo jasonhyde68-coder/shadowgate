@@ -19,6 +19,7 @@ import {
   createFixtureFromOverride,
   saveFixture,
   renderTriageHtml,
+  runJsonlDiff,
 } from '../src/index.mjs';
 import { SCENARIOS, getScenario } from '../datasets/index.mjs';
 
@@ -194,4 +195,53 @@ test('CLI check returns exit 0 for safe candidate and exit 1 for regressed candi
     failedCode = err.status;
   }
   assert.equal(failedCode, 1);
+});
+
+test('shadowgate diff evaluates arbitrary JSONL traces with declarative JSON rules and policy', () => {
+  const root = process.cwd();
+  const basePath = path.join(root, 'examples', 'baseline.jsonl');
+  const goodPath = path.join(root, 'examples', 'candidate-good.jsonl');
+  const badPath = path.join(root, 'examples', 'candidate-bad.jsonl');
+  const rulesPath = path.join(root, 'examples', 'rules.json');
+  const policyPath = path.join(root, 'examples', 'policy.json');
+
+  const goodRes = runJsonlDiff({
+    baselinePath: basePath,
+    candidatePath: goodPath,
+    rulesPath,
+    policyPath,
+  });
+  assert.equal(goodRes.gate.verdict, 'SHIP');
+  assert.equal(goodRes.replay.counts.improved, 1);
+  assert.equal(goodRes.unmatchedIds.length, 0);
+
+  const badRes = runJsonlDiff({
+    baselinePath: basePath,
+    candidatePath: badPath,
+    rulesPath,
+    policyPath,
+  });
+  assert.equal(badRes.gate.verdict, 'HOLD');
+  assert.equal(badRes.replay.candidate.invariantViolations, 1);
+
+  // CLI exit code verification on JSONL diff
+  const cli = path.join(root, 'bin', 'shadowgate.mjs');
+  const out = execFileSync(
+    process.execPath,
+    [cli, 'diff', '--baseline', basePath, '--candidate', goodPath, '--rules', rulesPath, '--policy', policyPath],
+    { encoding: 'utf8' }
+  );
+  assert.ok(out.includes('[SHIP]'));
+
+  let badExit = 0;
+  try {
+    execFileSync(
+      process.execPath,
+      [cli, 'diff', '--baseline', basePath, '--candidate', badPath, '--rules', rulesPath, '--policy', policyPath],
+      { encoding: 'utf8', stdio: 'pipe' }
+    );
+  } catch (err) {
+    badExit = err.status;
+  }
+  assert.equal(badExit, 1);
 });

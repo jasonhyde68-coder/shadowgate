@@ -1,0 +1,8 @@
+{
+  "maxRegressions": 0,
+  "maxFixtureRegressions": 0,
+  "maxInvariantViolations": 0,
+  "maxP95LatencyMs": 200,
+  "maxCostPer1kUsd": 4.0,
+  "minAccuracyDelta": 0
+}
