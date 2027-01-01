@@ -31,7 +31,7 @@ One JSON object per line. Only `id` and `label` are required.
 {"id":"ord-02","label":"BLOCK","expected":"BLOCK","group":"high","confidence":0.93,"latencyMs":34,"costUsd":0.0012,"event":{"amountUsd":2300,"velocity1h":4}}
 ```
 
-**The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told. `stakes` is an older name for `group` and still works.
+**The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told. `stakes` is an older name for `group` and still works. A case without a group counts in the group `normal`, and `1` and `"1"` are the same group.
 
 | What is missing | What happens |
 |---|---|
@@ -52,7 +52,7 @@ A model can answer the same case differently each time. **With one answer per ca
 {"id":"ord-02","run":2,"label":"REVIEW","expected":"BLOCK"}
 ```
 
-Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. A version compared with itself is held in at most 1 of 20 comparisons.
+Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. A version compared with itself is held in at most 1 of 20 comparisons. `benchmarks/check-the-math.mjs` checks that chance by really sharing the answers out, 100,000 times for each of 200 made-up comparisons. It was written by an AI agent that had not read the formula, and no difference was larger than luck allows.
 
 | What happens | Verdict |
 |---|---|
@@ -151,5 +151,6 @@ The page is only reachable from your own computer.
 | `test/front-page.test.mjs` | Checks that the example on the front page still gives what it says |
 | `test/what-it-prints.test.mjs` | Checks that the cases behind a verdict are named, and that [what it misses](WHAT-IT-MISSES.md) still has the right numbers |
 | `benchmarks/measure-misses.mjs` | Makes those numbers |
+| `benchmarks/check-the-math.mjs` | Checks the chance of a drop without its formula. Takes over a minute |
 
 `npm test` runs all tests. Windows PowerShell may refuse to run `npm`; use `npm.cmd` there. [MIT licence](../LICENSE).

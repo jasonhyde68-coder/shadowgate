@@ -225,7 +225,7 @@ export function runShadowReplay({
     return {
       id: event.id,
       summary: event.summary || event.id,
-      stakes: event.stakes || 'normal',
+      stakes: event.stakes ?? 'normal',
       expected,
       isLockedFixture: Boolean(locked),
       fixtureRationale: locked?.rationale || null,

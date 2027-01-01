@@ -105,3 +105,11 @@ test('an unjudged change shows the new minority answer', () => {
   const after = rows.map((r,i) => i ? r : { ...r, label: 'NEW' });
   assert.match(lookAt(diff(rows, after)).join(' '), /NEW/);
 });
+
+test('the report shows the group name that was given, also when it is 0', () => {
+  const row = { ...one('a', 'OK'), group: 0 };
+  const base = file('zero-b.jsonl', [row]);
+  const out = spawnSync(process.execPath, ['bin/shadowgate.mjs', 'diff', '--baseline', base, '--candidate', base, '--json'], { cwd: root, encoding: 'utf8' });
+  assert.match(out.stdout, /"stakes": ?0/);
+  assert.doesNotMatch(out.stdout, /"stakes": ?"normal"/);
+});
