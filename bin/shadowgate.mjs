@@ -7,7 +7,7 @@ import { runShadowReplay } from '../src/replay.mjs';
 import { evaluateGate } from '../src/gate.mjs';
 import { loadFixtures, createFixtureFromOverride, saveFixture, removeFixture, knownLabel } from '../src/fixtures.mjs';
 import { renderTriageHtml } from '../src/report.mjs';
-import { loadJsonl, recordedCase, runJsonlDiff } from '../src/jsonl.mjs';
+import { loadJsonl, byCase, recordedCase, runJsonlDiff } from '../src/jsonl.mjs';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const DEFAULT_FIXTURES_PATH = path.resolve(process.cwd(), 'fixtures', 'overrides.jsonl');
@@ -94,7 +94,7 @@ function runOwnData(flags, fixturesPath, fixturesRequired) {
     reference: `today: ${flags.baseline} · new: ${flags.candidate}`,
     source: { baseline: flags.baseline, candidate: flags.candidate, fixtures: flags.fixtures || null },
   };
-  const labels = new Set(res.replay.rows.flatMap((r) => [r.expected, r.baseline.missing ? undefined : r.baseline.label, r.candidate.missing ? undefined : r.candidate.label]).filter((l) => l !== undefined && l !== null));
+  const labels = new Set(res.replay.rows.flatMap((r) => [r.expected, ...[...r.baseline.answers, ...r.candidate.answers].map((a) => (a.missing ? undefined : a.label))]).filter((l) => l !== undefined && l !== null));
   return { sc, ...res, labels, name: path.basename(flags.candidate) };
 }
 
@@ -109,7 +109,7 @@ function printSummary({ sc, replay, gate, notes, name }) {
       (replay.accuracyDelta === null ? ' (no right answers recorded)' : ` (${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}, ${c.judged} of ${replay.totalEvents} cases have a right answer)`)
   );
   console.log(
-    `  Diff:      better=${replay.counts.improved}, worse=${replay.counts.got_worse}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
+    `  Diff:      better=${replay.counts.improved}, worse=${replay.counts.got_worse}${replay.repeated ? `, lower_but_maybe_chance=${replay.repeated.lower}` : ''}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
   );
   console.log(`  Locked:    ${replay.lockedFixturesCount} human corrections checked, ${replay.counts.fixture_regressed} broken`);
   console.log(
@@ -219,7 +219,7 @@ function override(flags, fixturesPath) {
   if (own) {
     const base = loadJsonl(resolved(flags.baseline));
     const all = [...base, ...(flags.candidate ? loadJsonl(resolved(flags.candidate)) : [])];
-    const rec = base.find((r) => r.id === flags.id);
+    const rec = byCase(base, flags.baseline).get(flags.id)?.record;
     event = rec && recordedCase(rec);
     labels = new Set(all.flatMap((r) => [r.label, r.expected]).filter((l) => l !== undefined && l !== null));
   } else {

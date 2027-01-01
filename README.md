@@ -45,6 +45,32 @@ One JSON object per line. Only `id` and `label` are required.
 | Speed for some cases | HOLD. Those are often the ones that ran out of time |
 | Confidence | Listed as not checked |
 
+## Several answers per case
+
+A model can answer the same case differently each time. **With one answer per case, a version can be held although nothing changed.** So ask each case more than once, in separate calls, and number the answers with `run`:
+
+```json
+{"id":"ord-02","run":1,"label":"BLOCK","expected":"BLOCK"}
+{"id":"ord-02","run":2,"label":"REVIEW","expected":"BLOCK"}
+```
+
+Do this for both versions. Then a drop only counts when it is larger than sharing out the same answers between the two versions would give by chance. A version compared with itself is held in at most 1 of 20 comparisons.
+
+| What happens | Verdict |
+|---|---|
+| One case clearly breaks, one `stakes` group or the whole clearly drops | HOLD |
+| Too few answers to notice one case breaking completely | ESCALATE, with about how many you need. Often 5 to 8 |
+| A case scores lower, but that can be chance | It is listed, and holds nothing |
+| A hard rule is broken, or a human correction is wrong, even once | HOLD |
+| Some answers of a case are missing | HOLD |
+
+What it cannot do:
+
+- **Notice small damage in one case.** If a case that was always right becomes right half the time, 6 answers show it in about 1 of 10 comparisons.
+- **See copies.** Answers from a cache, or one answer pasted six times, look like certainty. You are told when today's answers never differ.
+
+A program that always gives the same answer needs only one per case.
+
 ## Rules
 
 A list of things that must never happen, as JSON. See [examples/rules.json](examples/rules.json).
@@ -72,7 +98,10 @@ Limits as JSON. Leave out what you do not want to change. An unknown setting sto
 | `maxP95LatencyMs`, `maxP99LatencyMs` | 250, 1000 |
 | `maxCostPer1kUsd`, `maxUnitCostUsd` | 5.00, 0.05 |
 | `maxHumanEscalationRate` cases sent to a person | 0.35, then ESCALATE |
-| `requireStatSig` better by more than chance (McNemar) | **off** |
+| `requireStatSig` better by more than chance | **off** |
+| `requireEnoughAnswers` with several answers per case: enough to notice one case breaking | on, then ESCALATE |
+
+With several answers per case, `maxRegressions` counts the cases that clearly got worse, and the accuracy, group and confidence limits allow for chance.
 
 With few cases, a better number can be chance. `requireStatSig` checks that, but a version that is only cheaper or faster can then never ship. That is why it is off.
 
@@ -110,7 +139,8 @@ The page is only reachable from your own computer.
 ## What it does not do
 
 - It does not run your model. You bring the answers.
-- It has not been measured on real production data.
+- SHIP is no proof that a version is safe. How versions did after a release has not been measured.
+- It only knows what you tell it. If your cases only say right or wrong, a right answer with an invented detail passes.
 - It only knows the cases you recorded. What never came up is not checked.
 - Right means the same label. It does not judge free text.
 
@@ -122,9 +152,11 @@ The page is only reachable from your own computer.
 | `src/replay.mjs` | Compares both versions case by case |
 | `src/gate.mjs` | Checks the limits and gives the verdict |
 | `src/fixtures.mjs` | Keeps the corrections |
+| `src/repeats.mjs` | Tells a real drop from answers that vary anyway |
 | `src/stats.mjs` | McNemar, Wilson interval, calibration |
 | `src/report.mjs` | The report and the page |
 | `src/router.mjs` | Sends a case to the next, more expensive step when the first is unsure (used by the examples) |
 | `test/gate-holds.test.mjs` | One test for every way the gate was once fooled |
+| `test/several-answers.test.mjs` | Several answers per case |
 
 `npm test` runs all tests. [MIT licence](LICENSE).

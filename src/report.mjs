@@ -38,6 +38,10 @@ function statusMeta(status) {
       return { label: 'CORRECTION HOLDS', cls: 'st-good' };
     case 'agreed_pass':
       return { label: 'BOTH RIGHT', cls: 'st-muted' };
+    case 'maybe_worse':
+      return { label: 'LOWER, MAYBE CHANCE', cls: 'st-warn' };
+    case 'varies':
+      return { label: 'VARIES', cls: 'st-muted' };
     default:
       return { label: String(status), cls: 'st-warn' };
   }
@@ -118,14 +122,14 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
           </div>`
         : `<div class="cli-hint">Lock the right answer: <code>${esc(command)} &lt;answer&gt;</code></div>`;
 
-      return `<details class="trace-card ${meta.cls}" ${['agreed_pass', 'unlabelled_same', 'locked_pass', 'improved'].includes(r.status) ? '' : 'open'}>
+      return `<details class="trace-card ${meta.cls}" ${['agreed_pass', 'unlabelled_same', 'locked_pass', 'improved', 'varies'].includes(r.status) ? '' : 'open'}>
         <summary class="trace-head">
           <span class="trace-id">${esc(r.id)}</span>
           <span class="trace-sum">${esc(r.summary)} ${lockBadge}</span>
           <span class="trace-diff">
-            <span class="lbl-base">${esc(r.baseline.label)}</span>
+            <span class="lbl-base">${esc(r.baseline.says)}</span>
             <span class="arr">&rarr;</span>
-            <span class="lbl-cand">${esc(r.candidate.label)}</span>
+            <span class="lbl-cand">${esc(r.candidate.says)}</span>
           </span>
           <span class="st-pill ${meta.cls}">${meta.label}</span>
         </summary>
@@ -252,7 +256,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .trace-head::-webkit-details-marker { display: none; }
     .trace-id { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
     .trace-sum { font-weight: 500; }
-    .trace-diff { font-family: var(--mono); font-size: 0.8rem; white-space: nowrap; }
+    .trace-diff { font-family: var(--mono); font-size: 0.8rem; max-width: 24rem; }
     .lbl-base { color: var(--muted); }
     .arr { margin: 0 0.3rem; color: var(--muted); }
     .lbl-cand { font-weight: 600; color: var(--ink); }
@@ -292,7 +296,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
     .ov-say { color: var(--terra); }
     select { max-width: 100%; }
     header > div, .controls { min-width: 0; max-width: 100%; }
-    .trace-sum, .trace-id, .trace-grid .v, .trace-reason, .cli-hint code, .sc-meta h2, .viol-box { overflow-wrap: anywhere; min-width: 0; }
+    .trace-sum, .trace-id, .trace-diff, .trace-grid .v, .trace-reason, .cli-hint code, .sc-meta h2, .viol-box { overflow-wrap: anywhere; min-width: 0; }
     @media (max-width: 820px) {
       .kpi-grid, .trace-grid { grid-template-columns: 1fr 1fr; }
       .trace-head { grid-template-columns: 64px 1fr; }

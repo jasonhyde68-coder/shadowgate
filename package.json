@@ -1,6 +1,6 @@
 {
   "name": "shadowgate",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Compares a new AI version with the one you run today, on recorded cases, and says SHIP, HOLD or ESCALATE. Local, no dependencies.",
   "type": "module",
   "main": "src/index.mjs",

@@ -19,6 +19,7 @@ export const DEFAULT_POLICY = {
   maxOverconfidentErrorRate: 0.1,
   minAccuracyDelta: 0,
   requireStatSig: false,
+  requireEnoughAnswers: true,
   maxHumanEscalationRate: 0.35,
 };
 
@@ -41,11 +42,19 @@ export function checkPolicy(policy) {
   return policy;
 }
 
+const odds = (p) => (p < 0.0001 ? 'less than 1 in 10,000' : `about 1 in ${Math.round(1 / p).toLocaleString('en-US')}`);
+
+/**
+ * With several answers per case, a drop has to be larger than the answers vary anyway before it holds a version.
+ * Rules and human corrections stay absolute: one wrong answer is enough.
+ */
 export function evaluateGate(replay, policyOverrides = {}) {
   checkPolicy(policyOverrides);
   const policy = { ...DEFAULT_POLICY, ...policyOverrides };
   const asked = (key) => Object.hasOwn(policyOverrides, key);
   const { baseline, candidate, counts } = replay;
+  const many = replay.repeated || null; // null: one answer per case
+  const unlikely = (p) => p <= many.level + EPS;
   const checks = [];
   const add = (id, label, actual, limit, ok, blocker = true) => checks.push({ id, label, actual, limit, ok, blocker, skipped: false });
   const skip = (id, label, actual, limit) => checks.push({ id, label, actual, limit, ok: true, blocker: false, skipped: true });
@@ -59,17 +68,22 @@ export function evaluateGate(replay, policyOverrides = {}) {
   add('invariant_violations', 'Hard rules broken', candidate.invariantViolations, `<= ${policy.maxInvariantViolations}`,
     candidate.invariantViolations <= policy.maxInvariantViolations);
 
-  add('baseline_regressions', 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
+  add('baseline_regressions', many ? 'Cases that clearly got worse' : 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
 
   let worst = null;
   for (const [name, s] of Object.entries(replay.slices || {})) {
+    if (many && !unlikely(s.chance)) continue;
     if (s.accuracyDelta < 0 && (!worst || s.accuracyDelta < worst.delta)) worst = { name, delta: s.accuracyDelta };
   }
-  add('slice_regression', 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`,
+  add('slice_regression', many ? 'Worst clear drop in one group' : 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`,
     !worst || -worst.delta <= policy.maxSliceAccuracyDrop + EPS);
 
   const deltaLimit = `>= ${pct(policy.minAccuracyDelta)}`;
-  if (replay.accuracyDelta !== null) {
+  if (many && replay.accuracyDelta !== null && policy.minAccuracyDelta <= 0) {
+    const low = replay.accuracyDelta < policy.minAccuracyDelta - EPS;
+    const clear = low && unlikely(many.drop);
+    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}${low ? (clear ? `, by chance ${odds(many.drop)}` : ', which can be chance') : ''}`, deltaLimit, !clear);
+  } else if (replay.accuracyDelta !== null) {
     add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}`, deltaLimit,
       replay.accuracyDelta >= policy.minAccuracyDelta - EPS);
   } else if (asked('minAccuracyDelta') && policy.minAccuracyDelta > 0) {
@@ -78,7 +92,10 @@ export function evaluateGate(replay, policyOverrides = {}) {
     skip('accuracy_delta', 'Accuracy against today', 'no right answers recorded', deltaLimit);
   }
 
-  if (policy.requireStatSig) {
+  if (policy.requireStatSig && many) {
+    add('better_than_chance', 'Better by more than chance', replay.accuracyDelta > 0 ? `by chance ${odds(many.gain)}` : 'not better', 'less than 1 in 40',
+      replay.accuracyDelta > 0 && many.gain < 0.025);
+  } else if (policy.requireStatSig) {
     const { pairedImprovements, pairedRegressions, mcnemar } = replay.stats;
     add('mcnemar_significance', 'Better by more than chance (McNemar)', `p=${mcnemar.pValue}`, 'p < 0.05 and more better than worse',
       pairedImprovements > pairedRegressions && mcnemar.pValue < 0.05);
@@ -95,6 +112,8 @@ export function evaluateGate(replay, policyOverrides = {}) {
       else add('overconfident_errors', label, pct(now), `<= ${pct(max)}`, now <= max + EPS);
     } else if (now === null || before === null) {
       skip('overconfident_errors', label, 'confidence not recorded for both versions', `<= ${pct(max)}`);
+    } else if (many) {
+      add('overconfident_errors', label, pct(now), `<= ${pct(Math.max(max, before))}, or chance`, now <= Math.max(max, before) + EPS || !unlikely(many.overconfident));
     } else {
       add('overconfident_errors', label, pct(now), `<= ${pct(Math.max(max, before))}`, now <= Math.max(max, before) + EPS);
     }
@@ -111,7 +130,7 @@ export function evaluateGate(replay, policyOverrides = {}) {
       else if (before !== null) add(id, label, 'not recorded, but today\'s version has it', limit, false, false); // a person should look
       else skip(id, label, 'not recorded', limit);
     } else if (missing && value <= policy[key] + EPS) {
-      const gaps = `not recorded for ${missing} case${missing === 1 ? '' : 's'}`;
+      const gaps = `not recorded for ${missing} ${many ? 'answer' : 'case'}${missing === 1 ? '' : 's'}`;
       if (gapsHold || asked(key)) add(id, label, gaps, limit, false);
       else skip(id, label, gaps, limit);
     } else {
@@ -125,11 +144,22 @@ export function evaluateGate(replay, policyOverrides = {}) {
   measured('max_unit_cost', 'Most expensive case', 'maxUnitCostUsd', 'maxUnitCostUsd', candidate.costMissing, (v) => `$${v.toFixed(4)}`);
 
   // These do not break anything, they ask for a person
+  {
+    const label = 'Would notice one case breaking';
+    if (!many) skip('enough_answers', 'How much the answers vary by themselves', 'one answer per case, so a case that got worse can be chance', 'several answers per case');
+    else {
+      const { solid, unnoticed, needed } = many.blind;
+      const fewest = Math.min(many.answers.baseline[0], many.answers.candidate[0]);
+      const actual = !solid ? 'no case is right every time today' : unnoticed ? `${unnoticed} of ${solid} could break unnoticed (${fewest} answer${fewest === 1 ? '' : 's'} per case, about ${needed} needed)` : `${solid} of ${solid}`;
+      if (policy.requireEnoughAnswers) add('enough_answers', label, actual, 'every case that is right every time today', !unnoticed, false);
+      else skip('enough_answers', label, actual, 'every case that is right every time today');
+    }
+  }
   add('unreviewed_changes', 'Changed answers nobody has judged', counts.unlabelled_changed, `<= ${policy.maxUnreviewedChanges}`,
     counts.unlabelled_changed <= policy.maxUnreviewedChanges, false);
   add('soft_violations', 'Soft rules broken', candidate.softViolations, `<= ${policy.maxSoftViolations}`,
     candidate.softViolations <= policy.maxSoftViolations, false);
-  const escalationRate = candidate.humanEscalations / (replay.totalEvents || 1);
+  const escalationRate = candidate.humanEscalations / (many ? candidate.answers || 1 : replay.totalEvents || 1);
   add('human_escalation_rate', 'Cases sent to a person', pct(escalationRate), `<= ${pct(policy.maxHumanEscalationRate)}`,
     escalationRate <= policy.maxHumanEscalationRate + EPS, false);
 

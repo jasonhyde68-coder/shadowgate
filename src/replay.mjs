@@ -1,5 +1,6 @@
 import { runInvariants } from './invariants.mjs';
 import { mcnemarTest, wilsonInterval, calibrationStats } from './stats.mjs';
+import { LEVEL, chanceOfDrop, chanceOfGain, clearCases, blindSpots } from './repeats.mjs';
 
 const known = (v) => v !== undefined && v !== null && v !== '';
 /** Labels are names, so true and "true" are the same answer. */
@@ -18,15 +19,15 @@ function percentile(sorted, p) {
   return Number(sorted[idx].toFixed(2));
 }
 
-function summarizeRuns(runs) {
-  const n = runs.length || 1;
+/** runs: one entry per answer. cases: one per case, with the share of its answers that were right. */
+function summarizeRuns(runs, cases, repeated) {
   const present = runs.filter((r) => !r.missing);
   const latencies = present.map((r) => r.latencyMs).filter((v) => v !== null).sort((a, b) => a - b);
   const costs = present.map((r) => r.costUsd).filter((v) => v !== null);
   const totalCost = costs.reduce((acc, c) => acc + c, 0);
   // Right or wrong is only known for cases with a right answer that both versions could have answered
-  const judged = runs.filter((r) => r.comparable);
-  const correct = judged.filter((r) => r.correct).length;
+  const judged = cases.filter((c) => c.comparable);
+  const correct = judged.reduce((a, c) => a + c.right / c.of, 0);
   const tierCounts = {};
   for (const r of runs) {
     const t = r.tierUsed || 'single';
@@ -34,16 +35,18 @@ function summarizeRuns(runs) {
   }
 
   return {
-    total: runs.length,
+    total: cases.length,
+    answers: present.length,
     judged: judged.length,
     correct,
     accuracy: judged.length ? correct / judged.length : null,
-    wilson95: wilsonInterval(correct, judged.length),
+    wilson95: repeated ? null : wilsonInterval(correct, judged.length), // answers to the same case are not separate cases
     invariantViolations: runs.filter((r) => r.violations.some(isHard)).length,
     softViolations: runs.filter((r) => r.violations.length && !r.violations.some(isHard)).length,
     humanEscalations: runs.filter((r) => r.needsHuman).length,
-    missingCount: runs.length - present.length,
-    coverageRate: present.length / n,
+    missingCount: cases.filter((c) => c.short).length,
+    missingAnswers: runs.length - present.length,
+    coverageRate: cases.filter((c) => !c.short).length / (cases.length || 1),
     latencyMissing: present.length - latencies.length,
     costMissing: present.length - costs.length,
     p50LatencyMs: percentile(latencies, 50),
@@ -67,8 +70,9 @@ function computeSlices(rows, sliceField = 'stakes') {
   }
   const slices = {};
   for (const [key, list] of buckets.entries()) {
-    const baselineAccuracy = list.filter((x) => x.baseline.correct).length / list.length;
-    const candidateAccuracy = list.filter((x) => x.candidate.correct).length / list.length;
+    const mean = (side) => list.reduce((a, x) => a + x[side].right / x[side].of, 0) / list.length;
+    const baselineAccuracy = mean('baseline');
+    const candidateAccuracy = mean('candidate');
     slices[key] = {
       count: list.length,
       baselineAccuracy,
@@ -78,6 +82,48 @@ function computeSlices(rows, sliceField = 'stakes') {
     };
   }
   return slices;
+}
+
+const mostCommon = (labels) => {
+  const count = new Map();
+  for (const l of labels) count.set(String(l), (count.get(String(l)) || 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1]);
+};
+
+/** All answers of one version to one case. With one answer this is that answer. */
+function readCase(given, wanted, event, expected, invariants, fallbackTier) {
+  const list = (Array.isArray(given) ? given : [given]).filter((a) => a && !a.missing);
+  const gap = (Array.isArray(given) ? null : given) || {};
+  while (list.length < wanted) list.push({ ...gap, label: gap.label ?? 'MISSING', tierUsed: gap.tierUsed || 'missing', missing: true });
+  const answers = list.map((a) => readAnswer(a, event, expected, invariants, fallbackTier));
+  const there = answers.filter((a) => !a.missing);
+  const counted = mostCommon(there.map((a) => a.label));
+  const shown = there.find((a) => String(a.label) === counted[0][0]) || answers[0];
+  if (answers.length === 1) return { ...shown, answers, right: shown.correct ? 1 : 0, of: 1, short: shown.missing, says: String(shown.label) };
+  const known = answers[0].correct !== null;
+  return {
+    ...shown,
+    answers,
+    short: there.length < answers.length,
+    missing: !there.length,
+    right: answers.filter((a) => a.correct).length,
+    of: answers.length,
+    correct: known ? answers.every((a) => a.correct) : null,
+    needsHuman: there.some((a) => a.needsHuman),
+    violations: answers.flatMap((a) => a.violations).filter((v, i, all) => all.findIndex((x) => x.code === v.code) === i),
+    says: [...counted.map(([l, k]) => `${l} ×${k}`), ...(there.length < answers.length ? [`MISSING ×${answers.length - there.length}`] : [])].join(', '),
+  };
+}
+
+/**
+ * Did an answer nobody has judged change? Today may already vary, so: an answer today never gave, or a clear shift
+ * between the ones it did give. This only asks a person to look, so it may be quick to say yes.
+ */
+function shifted(base, cand) {
+  const before = base.answers.filter((a) => !a.missing).map((a) => String(a.label));
+  const now = cand.answers.filter((a) => !a.missing).map((a) => String(a.label));
+  if (now.some((l) => !before.includes(l))) return true;
+  return [...new Set(before)].some((l) => chanceOfDrop([{ n: before.length, b: before.filter((x) => x === l).length, m: now.length, c: now.filter((x) => x === l).length }]) <= 0.05);
 }
 
 /** One answer, with what the rules say about it. A version cannot report itself free of violations. */
@@ -104,6 +150,19 @@ function readAnswer(out, event, expected, invariants, fallbackTier) {
   };
 }
 
+/** With several answers, a case is only better or worse when chance does not explain it. */
+function repeatedStatus({ baseline: base, candidate: cand, isLockedFixture: locked, comparable }, clear) {
+  if (cand.short) return 'missing_candidate';
+  if (locked && !cand.correct) return 'fixture_regressed';
+  if (cand.violations.some(isHard)) return 'invariant_violated';
+  if (cand.correct === null) return base.missing || shifted(base, cand) ? 'unlabelled_changed' : 'unlabelled_same';
+  if (!comparable) return 'locked_pass';
+  if (clear) return clear === 'worse' ? 'regressed' : 'improved';
+  if (base.right === base.of && cand.right === cand.of) return cand.needsHuman ? 'escalated_human' : 'agreed_pass';
+  if (!base.right && !cand.right) return 'agreed_fail';
+  return cand.right / cand.of < base.right / base.of ? 'maybe_worse' : 'varies';
+}
+
 function statusOf({ base, cand, locked, labelled }) {
   const broken = cand.violations.some(isHard);
   if (cand.missing) return 'missing_candidate';
@@ -119,13 +178,16 @@ function statusOf({ base, cand, locked, labelled }) {
 
 const STATUSES = [
   'agreed_pass', 'improved', 'regressed', 'fixture_regressed', 'invariant_violated', 'missing_candidate',
-  'escalated_human', 'agreed_fail', 'locked_pass', 'unlabelled_same', 'unlabelled_changed',
+  'escalated_human', 'agreed_fail', 'locked_pass', 'unlabelled_same', 'unlabelled_changed', 'maybe_worse', 'varies',
 ];
 
 /**
  * Shadow replay: both versions answer the same recorded cases and every locked human correction.
  *
  * A case without a right answer is never counted as right. It only shows whether the answer changed.
+ *
+ * A runner gives one answer, or a list of separate answers to the same case. As soon as one case has more than one,
+ * a drop only counts when it is larger than the answers vary anyway (see repeats.mjs).
  */
 export function runShadowReplay({
   scenario = 'custom',
@@ -144,12 +206,21 @@ export function runShadowReplay({
     if (!eventIds.has(fx.id)) allEvents.push({ ...fx.event, id: fx.id, expected: fx.expectedDecision, _fromFixture: true });
   }
 
-  const rows = allEvents.map((event) => {
+  const count = (a) => (Array.isArray(a) ? a : [a]).filter((x) => x && !x.missing).length;
+  const given = allEvents.map((event) => ({ event, base: baselineRunner(event), cand: candidateRunner(event) }));
+  const often = given.reduce((a, g) => Math.max(a, count(g.cand)), 1);
+  const before = given.filter((g) => count(g.base)).map((g) => count(g.base));
+  const even = before.every((k) => k === before[0]);
+  const repeated = often > 1 || before.some((k) => k > 1);
+
+  const rows = given.map(({ event, base: baseGiven, cand: candGiven }) => {
     const locked = fixtureMap.get(event.id) || null;
     const expected = locked ? locked.expectedDecision : event.expected;
     const labelled = known(expected);
-    const base = readAnswer(baselineRunner(event), event, expected, invariants, 'baseline');
-    const cand = readAnswer(candidateRunner(event), event, expected, invariants, 'candidate');
+    const base = readCase(baseGiven, 1, event, expected, invariants, 'baseline');
+    // Every case gets as many answers as the others, unless today's recording is uneven too. Fewer means some were lost.
+    const wanted = even ? often : Math.max(1, Math.min(often, count(baseGiven)));
+    const cand = readCase(candGiven, wanted, event, expected, invariants, 'candidate');
     return {
       id: event.id,
       summary: event.summary || event.id,
@@ -166,11 +237,46 @@ export function runShadowReplay({
     };
   });
 
-  const baseline = summarizeRuns(rows.map((r) => ({ ...r.baseline, comparable: r.comparable })));
-  const candidate = summarizeRuns(rows.map((r) => ({ ...r.candidate, comparable: r.comparable })));
   const paired = rows.filter((r) => r.comparable);
-  const pairedRegressions = paired.filter((r) => r.baseline.correct && !r.candidate.correct).length;
-  const pairedImprovements = paired.filter((r) => !r.baseline.correct && r.candidate.correct).length;
+  const slices = computeSlices(rows, sliceField);
+  let chance = null;
+  if (repeated) {
+    const pair = (r) => ({ n: r.baseline.of, b: r.baseline.right, m: r.candidate.of, c: r.candidate.right });
+    const clear = clearCases(paired.map(pair));
+    paired.forEach((r, i) => (r.clear = clear[i]));
+    for (const r of rows) r.status = repeatedStatus(r, r.clear);
+    const groups = Object.keys(slices);
+    for (const name of groups) {
+      const mine = paired.filter((r) => String(r.event?.[sliceField] ?? r[sliceField] ?? 'default') === name);
+      slices[name].chance = Math.min(1, chanceOfDrop(mine.map(pair)) * groups.length); // several groups, several chances to be unlucky
+      slices[name].regressions = mine.filter((r) => r.clear === 'worse').length;
+    }
+    const sure = (side) => side.answers.filter((a) => !a.missing && a.confidence !== null);
+    const overconfident = paired.map((r) => [sure(r.baseline), sure(r.candidate)]).filter(([x, y]) => x.length && y.length)
+      .map(([x, y]) => ({ n: x.length, b: x.filter((a) => a.correct || a.confidence < 0.85).length, m: y.length, c: y.filter((a) => a.correct || a.confidence < 0.85).length }));
+    const varies = (side) => rows.filter((r) => mostCommon(r[side].answers.filter((a) => !a.missing).map((a) => a.label)).length > 1).length;
+    const size = (side) => { const k = rows.filter((r) => !r[side].missing).map((r) => r[side].answers.filter((a) => !a.missing).length); return [Math.min(...k), Math.max(...k)]; };
+    chance = {
+      level: LEVEL,
+      answers: { baseline: size('baseline'), candidate: size('candidate') },
+      varies: { baseline: varies('baseline'), candidate: varies('candidate') },
+      drop: chanceOfDrop(paired.map(pair)),
+      gain: chanceOfGain(paired.map(pair)),
+      overconfident: overconfident.length ? chanceOfDrop(overconfident) : 1,
+      blind: blindSpots(paired.map(pair)),
+      lower: rows.filter((r) => r.status === 'maybe_worse').length,
+    };
+  }
+
+  const summary = (side) => summarizeRuns(
+    rows.flatMap((r) => r[side].answers.map((a) => ({ ...a, comparable: r.comparable }))),
+    rows.map((r) => ({ comparable: r.comparable, right: r[side].right, of: r[side].of, short: r[side].short })),
+    repeated
+  );
+  const baseline = summary('baseline');
+  const candidate = summary('candidate');
+  const pairedRegressions = paired.filter((r) => (repeated ? r.clear === 'worse' : r.baseline.correct && !r.candidate.correct)).length;
+  const pairedImprovements = paired.filter((r) => (repeated ? r.clear === 'better' : !r.baseline.correct && r.candidate.correct)).length;
 
   // Only when every cost is known, and only against a price somebody named
   const canCompareCost = frontierUnitCostUsd > 0 && rows.length > 0 && !candidate.costMissing && !candidate.missingCount;
@@ -185,12 +291,13 @@ export function runShadowReplay({
     accuracyDelta: paired.length ? candidate.accuracy - baseline.accuracy : null,
     frontierUnitCostUsd: canCompareCost ? frontierUnitCostUsd : null,
     costSavingsVsFrontierPct: canCompareCost ? Number((((allFrontier - candidate.totalCostUsd) / allFrontier) * 100).toFixed(1)) : null,
-    stats: { pairedRegressions, pairedImprovements, mcnemar: mcnemarTest(pairedRegressions, pairedImprovements) },
-    slices: computeSlices(rows, sliceField),
+    stats: { pairedRegressions, pairedImprovements, mcnemar: repeated ? null : mcnemarTest(pairedRegressions, pairedImprovements) },
+    repeated: chance,
+    slices,
     counts: {
       ...Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),
       // Right before and wrong now, also when a broken rule is why. Cases without an answer count under missing.
-      got_worse: rows.filter((r) => r.status === 'fixture_regressed' || (r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
+      got_worse: rows.filter((r) => r.status === 'fixture_regressed' || (repeated ? r.clear === 'worse' : r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
     },
     baseline,
     candidate,

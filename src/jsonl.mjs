@@ -38,10 +38,15 @@ export function loadJsonl(filePath) {
       throw new Error(`Record in ${where} must include "id" and "label"`);
     }
     obj.id = String(obj.id);
-    if (seen.has(obj.id)) {
-      throw new Error(`Case "${obj.id}" is twice in ${filePath} (lines ${seen.get(obj.id)} and ${i + 1}). Which answer counts?`);
+    // The same case again is a mistake, unless somebody numbered the answers: "run": 1, "run": 2 and so on.
+    if (given(obj.run) && !['string', 'number'].includes(typeof obj.run)) throw new Error(`"run" in ${where} must be a number or a name`);
+    const run = given(obj.run) ? String(obj.run) : '';
+    const before = seen.get(obj.id) || new Map();
+    if (before.has(run) || (before.size && (run === '') !== before.has(''))) {
+      const line = before.get(run) ?? [...before.values()][0];
+      throw new Error(`Case "${obj.id}" is twice in ${filePath} (lines ${line} and ${i + 1}). Which answer counts? Number separate answers to the same case with "run"`);
     }
-    seen.set(obj.id, i + 1);
+    seen.set(obj.id, before.set(run, i + 1));
     if (given(obj.event) && (typeof obj.event !== 'object' || Array.isArray(obj.event))) {
       throw new Error(`"event" in ${where} must be an object`);
     }
@@ -206,6 +211,32 @@ export function recordedCase(rec) {
   };
 }
 
+/** The records of one file by case: what was recorded about it, and all its answers. Two stories about one case stop the run. */
+export function byCase(records, filePath) {
+  const map = new Map();
+  for (const rec of records) {
+    const first = map.get(rec.id);
+    if (!first) {
+      map.set(rec.id, { record: { ...rec }, answers: [rec] });
+      continue;
+    }
+    first.answers.push(rec);
+    for (const key of ['expected', 'stakes', 'event', 'summary']) {
+      if (!given(rec[key])) continue;
+      if (!given(first.record[key])) first.record[key] = rec[key];
+      else if (key !== 'summary' && !same(first.record[key], rec[key])) throw new Error(`Case "${rec.id}" has two different values for "${key}" in ${filePath}`);
+    }
+  }
+  return map;
+}
+
+/** The same content, in whatever order it was written. */
+function same(a, b) {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return String(a) === String(b);
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return keys.every((k) => same(a[k], b[k]));
+}
+
 const some = (ids) => `${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ` and ${ids.length - 5} more` : ''}`;
 const cases = (ids) => `${ids.length} case${ids.length === 1 ? '' : 's'}`;
 
@@ -227,10 +258,10 @@ export function runJsonlDiff({
   sliceField = 'stakes',
   frontierUnitCostUsd = null,
 }) {
-  const baseRecords = loadJsonl(baselinePath);
-  const candRecords = loadJsonl(candidatePath);
-  const baseMap = new Map(baseRecords.map((r) => [r.id, r]));
-  const candMap = new Map(candRecords.map((r) => [r.id, r]));
+  const baseMap = byCase(loadJsonl(baselinePath), baselinePath);
+  const candMap = byCase(loadJsonl(candidatePath), candidatePath);
+  const baseRecords = [...baseMap.values()].map((c) => c.record);
+  const candRecords = [...candMap.values()].map((c) => c.record);
 
   const invariants = loadDeclarativeRules(rulesPath);
   const policy = policyPath ? readJson(policyPath) : {};
@@ -246,7 +277,7 @@ export function runJsonlDiff({
   }
   const differs = { expected: [], stakes: [], event: [] };
   for (const c of candRecords) {
-    const b = baseMap.get(c.id);
+    const b = baseMap.get(c.id)?.record;
     if (!b) continue;
     if (given(c.expected) && String(c.expected) !== String(b.expected)) differs.expected.push(c.id);
     if (given(c.stakes) && c.stakes !== (b.stakes || 'normal')) differs.stakes.push(c.id);
@@ -257,11 +288,11 @@ export function runJsonlDiff({
   if (differs.event.length) notes.push(`The candidate file describes ${cases(differs.event)} differently. Not used: ${some(differs.event)}`);
 
   const toRunner = (map, name) => (ev) => {
-    const rec = map.get(ev.id);
-    if (!rec) {
+    const found = map.get(ev.id);
+    if (!found) {
       return { label: 'MISSING', tierUsed: 'missing', missing: true, reason: `Not in the ${name} file (possible crash or timeout)` };
     }
-    return {
+    return found.answers.map((rec) => ({
       label: rec.label,
       confidence: rec.confidence,
       tierUsed: rec.tierUsed || name,
@@ -270,7 +301,7 @@ export function runJsonlDiff({
       costUsd: rec.costUsd,
       reason: rec.reason || '',
       trail: Array.isArray(rec.trail) ? rec.trail : [],
-    };
+    }));
   };
 
   const replay = runShadowReplay({
@@ -284,6 +315,13 @@ export function runJsonlDiff({
     frontierUnitCostUsd,
   });
   const gate = evaluateGate(replay, policy);
+
+  if (replay.repeated) {
+    const { answers, varies } = replay.repeated;
+    const range = ([low, high]) => (low === high ? `${low}` : `${low} to ${high}`);
+    notes.push(`Answers per case: ${range(answers.baseline)} today, ${range(answers.candidate)} new. Today's version answers ${varies.baseline} of ${cases(baseRecords)} differently from one time to the next`);
+    if (answers.baseline[1] > 1 && !varies.baseline) notes.push('Today\'s answers never differ. Right for a program that always answers the same. If a model gave them, make sure they are separate answers and not copies');
+  }
 
   return { replay, gate, notes, missingFromCandidate, extraInCandidate };
 }
