@@ -85,9 +85,55 @@ test('a number that is missing is not called slow or expensive', () => {
 
 test('a person is asked in words', () => {
   const few = names(12).flatMap((id) => often(id, 8).slice(0, 3));
-  assert.deepEqual([look(few, few).title, look(few, few).also[0]], ['ESCALATE: about five answers to each question are needed to be sure', 'Nothing is broken, but a person has to look first.']);
+  assert.deepEqual([look(few, few).title, look(few, few).also[0]], ['ESCALATE: about five answers per question may be needed to detect a complete failure', 'A person needs to review this before release.']);
   const open = (label) => names(3).map((id, i) => ({ id, label: i ? 'same' : label }));
   const r = look(open('old'), open('new'));
   assert.equal(r.title, 'ESCALATE: one answer changed, and nobody has judged it');
   assert.deepEqual(r.first, ['q0']);
+});
+
+test('coverage tolerance cannot erase a clear loss of a previously reliable case', () => {
+  const base = names(20).flatMap((id,i) => often(id,i ? 7 : 8));
+  const cand = names(20).slice(1).flatMap(id => often(id,8));
+  const r = look(base,cand,{minCoverageRate:0.95});
+  assert.match(r.title,/^HOLD: .*missing/);
+  assert.deepEqual(r.first,['q0']);
+  assert.match(look(base,cand,{minCoverageRate:0.95,maxRegressions:1}).title,/^SHIP/);
+});
+
+test('a group drop points to the lower scoring cases without calling them individual failures', () => {
+  const rows = after => names(20).flatMap((id,i) => often(id,i<4 ? (after?4:8) : (after?8:7),{group:i<4?'critical':'other'}));
+  const r = look(rows(false),rows(true));
+  assert.match(r.title,/critical/);
+  assert.deepEqual(r.first,names(4));
+  assert.equal(new Set([...r.first,...r.rest]).size,20);
+});
+
+test('a unit cost breach points to the expensive case', () => {
+  const base = names(20).flatMap(id => often(id,8,{costUsd:0.001}));
+  const r = look(base,base.map((x,i) => i===120 ? {...x,costUsd:0.08} : x));
+  assert.match(r.title,/costs too much/);
+  assert.deepEqual(r.first,['q15']);
+});
+
+test('limited samples do not promise certainty or claim nothing is broken', () => {
+  const few = names(12).flatMap(id => often(id,8).slice(0,3));
+  const r = look(few,few);
+  assert.doesNotMatch(r.title,/to be sure/);
+  assert.doesNotMatch(r.above,/Nothing is broken/);
+});
+
+test('a confidence failure describes the joint rate and identifies the affected case', () => {
+  const rows = often('wrong',0,{confidence:0.98});
+  const r = look(rows,rows,{maxOverconfidentErrorRate:0});
+  assert.match(r.title,/high-confidence errors/);
+  assert.deepEqual(r.first,['wrong']);
+});
+
+test('slow and unmeasured cases appear ahead of the checks', () => {
+  const base = names(20).flatMap(id => often(id,8,{latencyMs:1,costUsd:0.001}));
+  for (const change of [{latencyMs:9000},{latencyMs:undefined},{costUsd:undefined},{costUsd:0.04}]) {
+    const r = look(base,base.map((x,i) => i>=128 ? {...x,...change} : x));
+    assert.deepEqual(r.first,names(20).slice(16));
+  }
 });

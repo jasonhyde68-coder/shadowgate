@@ -68,6 +68,14 @@ export function evaluateGate(replay, policyOverrides = {}) {
   add('invariant_violations', 'Hard rules broken', candidate.invariantViolations, `<= ${policy.maxInvariantViolations}`,
     candidate.invariantViolations <= policy.maxInvariantViolations);
 
+  // Keep missing cases separate in the report. Relaxing coverage alone
+  // must not waive a clear loss of formerly correct answers.
+  if (many && candidate.coverageRate >= policy.minCoverageRate) {
+    const lost = replay.rows.filter(r => r.candidate.missing && r.clear === 'worse').length;
+    if (lost && counts.got_worse <= policy.maxRegressions && counts.got_worse + lost > policy.maxRegressions) {
+      add('missing_regressions', 'Clear losses including missing cases', counts.got_worse + lost, '<= ' + policy.maxRegressions, false);
+    }
+  }
   add('baseline_regressions', many ? 'Cases that clearly got worse' : 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
 
   let worst = null;

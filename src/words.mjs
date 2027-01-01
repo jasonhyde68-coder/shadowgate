@@ -6,7 +6,12 @@ export const count = (n, one, more = `${one}s`) => `${SMALL[n] || n} ${n === 1 ?
 export const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The cases behind the verdict, worst kind first: which one, and what happened to it. `short` leaves out the answers, for where they are shown anyway. */
-export function casesBehind(replay) {
+export function casesBehind(replay, gate) {
+  const failed = new Map(gate?.checks.filter(c => !c.ok).map(c => [c.id, c]));
+  const group = failed.get('slice_regression')?.group;
+  // Show contributors to an aggregate drop only if no individual drop explains it.
+  const aggregateOnly = (group !== undefined || failed.has('accuracy_delta')) &&
+    !replay.rows.some(r => r.clear === 'worse' && (group === undefined || String(r.stakes) === group));
   const times = (v) => `${v.right} of ${v.of}`;
   const rules = (v) => v.violations.map((x) => x.code).join(', ');
   const kinds = [[], [], [], [], []];
@@ -22,6 +27,18 @@ export function casesBehind(replay) {
     else if (worse && !now.missing) put(2, '', lost ? `${change}, ${lost}` : change); // also when an answer is missing on top of it
     else if (row.status === 'missing_candidate') put(3, now.missing ? 'no answer' : lost);
     else if (row.status === 'unlabelled_changed') kinds[4].push({ row, what: `${was.missing ? 'not asked' : was.says} today, ${now.says} now, nobody has said what is right`, short: 'Nobody has said what is right' });
+    else if (aggregateOnly && row.comparable && now.right / now.of < was.right / was.of &&
+      (group === undefined || String(row.stakes) === group)) {
+      put(3, 'lower score in the comparison', change);
+    }
+    else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > gate.policy.maxUnitCostUsd)) put(3, 'over the cost limit per answer');
+    else if (failed.has('overconfident_errors') && now.answers.some(a => a.correct === false && a.confidence >= 0.85)) put(3, 'high-confidence error');
+    else if (failed.has('overconfident_errors') && now.answers.some(a => !a.missing && a.correct !== null && a.confidence === null)) put(3, 'confidence missing');
+    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'above the average cost budget per answer');
+    else if ((failed.has('cost_budget') || failed.has('max_unit_cost')) && now.answers.some(a => !a.missing && a.costUsd === null)) put(3, 'cost missing');
+    else if ((failed.has('p95_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP95LatencyMs)) ||
+      (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP99LatencyMs))) put(3, 'above the latency threshold');
+    else if ((failed.has('p95_latency') || failed.has('p99_latency')) && now.answers.some(a => !a.missing && a.latencyMs === null)) put(3, 'speed missing');
     else if (now.needsHuman) put(4, 'needs human review');
     else if (now.violations.length) put(4, `soft rule ${rules(now)}`);
   }
@@ -34,6 +51,7 @@ function sentence(check, { replay, policy }) {
   const clearly = replay.repeated ? 'clearly ' : '';
   const measured = /^\$?\d/.test(String(check.actual));
   switch (check.id) {
+    case 'missing_regressions': return 'missing answers put clear losses over the regression limit';
     case 'coverage_rate': {
       const n = Math.max(counts.missing_candidate, candidate.missingCount);
       return n ? `${count(n, 'question')} ${n === 1 ? 'is' : 'are'} missing answers` : 'there was nothing to compare';
@@ -56,7 +74,7 @@ function sentence(check, { replay, policy }) {
     case 'mcnemar_significance':
       return 'it is not better by more than chance';
     case 'overconfident_errors':
-      return measured ? 'it is wrong too often when it is sure' : 'its confidence was not recorded for every answer';
+      return measured ? 'the rate of high-confidence errors exceeds the limit' : 'its confidence was not recorded for every answer';
     case 'p95_latency':
     case 'p99_latency':
       return measured ? 'it is too slow' : 'its speed was not recorded for every answer';
@@ -64,7 +82,7 @@ function sentence(check, { replay, policy }) {
     case 'max_unit_cost':
       return measured ? 'it costs too much' : 'its cost was not recorded for every answer';
     case 'enough_answers':
-      return `about ${count(replay.repeated.blind.needed, 'answer')} to each question are needed to be sure`;
+      return `about ${count(replay.repeated.blind.needed, 'answer')} per question may be needed to detect a complete failure`;
     case 'unreviewed_changes':
       return `${count(counts.unlabelled_changed, 'answer')} changed, and nobody has judged ${counts.unlabelled_changed === 1 ? 'it' : 'them'}`;
     case 'soft_violations':
@@ -77,7 +95,7 @@ function sentence(check, { replay, policy }) {
 }
 
 /** Lost answers pull the groups and the whole down with them, so they are named before those. */
-const HEAVIEST = ['fixture_regressions', 'invariant_violations', 'baseline_regressions', 'coverage_rate', 'slice_regression', 'accuracy_delta'];
+const HEAVIEST = ['fixture_regressions', 'invariant_violations', 'baseline_regressions', 'missing_regressions', 'coverage_rate', 'slice_regression', 'accuracy_delta'];
 const weight = (c) => (c.blocker ? 0 : 100) + (HEAVIEST.includes(c.id) ? HEAVIEST.indexOf(c.id) : HEAVIEST.length);
 
 /** Why this verdict, the heaviest reason first. */
