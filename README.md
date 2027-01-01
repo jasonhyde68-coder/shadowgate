@@ -75,7 +75,7 @@ Hard rules, limits for speed and cost, locked corrections and use in CI are in t
 - **It doesn't judge answers.** You bring them already judged, and that is most of the work. If your judging misses a made-up detail, so does ShadowGate.
 - **SHIP is not proof.** It only knows the questions you asked.
 - **It can miss small damage.** A question that was always answered well and now fails half the time can slip through with eight answers.
-- **It has had one real trial so far:** this product, and twenty questions. How versions did after a release has not been measured.
+- **It has only been tried on one real product,** with twenty questions. How versions did after a release has not been measured.
 
 It is not on npm. Do not install a package of this name from there.
 
