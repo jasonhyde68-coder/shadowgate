@@ -38,6 +38,7 @@ Exit code: 0 SHIP, 1 HOLD or ESCALATE, 2 could not be checked.`;
 /** A mistyped option stops the run. Ignoring it would mean a check that quietly did not happen. */
 function parseArgs(argv) {
   const cmd = argv[2] || 'demo';
+  if (argv.slice(2).some((a) => ['--help', '-h', 'help'].includes(a))) { console.log(USAGE); process.exit(0); }
   if (!Object.hasOwn(COMMANDS, cmd)) throw new Error(`Unknown command "${cmd}".\n\n${USAGE}`);
   const flags = {};
   for (let i = 3; i < argv.length; i++) {
@@ -116,7 +117,7 @@ function printSummary({ sc, replay, gate, notes, name }) {
     `  Ops:       p95=${c.p95LatencyMs === null ? 'not recorded' : `${c.p95LatencyMs}ms`}, cost=${c.costPer1kUsd === null ? 'not recorded' : `$${c.costPer1kUsd.toFixed(2)}/1k`}` +
       (replay.costSavingsVsFrontierPct === null ? '' : ` (${replay.costSavingsVsFrontierPct}% less than $${replay.frontierUnitCostUsd} for every case)`)
   );
-  console.log(`  Routing:   ${JSON.stringify(c.tierCounts)}`);
+  if (Object.keys(c.tierCounts).some((t) => t !== 'candidate')) console.log(`  Routing:   ${JSON.stringify(c.tierCounts)}`);
   const list = (title, items) => items.length && console.log(`  ${title}:\n${items.map((r) => `    - ${r}`).join('\n')}`);
   list(gate.verdict === 'ESCALATE' ? 'A person has to look' : 'Blockers', gate.reasons);
   list('Not checked', gate.notChecked);

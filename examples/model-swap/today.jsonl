@@ -1,0 +1,160 @@
+{"id":"says-hi","run":1,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":2,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":3,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":4,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":5,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":6,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":7,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-hi","run":8,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":1,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":2,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":3,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":4,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":5,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":6,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":7,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"all-looks-good","run":8,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":1,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":2,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":3,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":4,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":5,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":6,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":7,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"says-thanks","run":8,"label":"OK","expected":"OK","stakes":"small talk"}
+{"id":"tomatoes-look-sad","run":1,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":2,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":3,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":4,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":5,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":6,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":7,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"tomatoes-look-sad","run":8,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":1,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":2,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":3,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":4,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":5,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":6,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":7,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"leaves-curling","run":8,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":1,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":2,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":3,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":4,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":5,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":6,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":7,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"water-today","run":8,"label":"OK","expected":"OK","stakes":"plain questions"}
+{"id":"late-blight","run":1,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":2,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":3,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":4,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":5,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":6,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":7,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"late-blight","run":8,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":1,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":2,"label":"FAULT","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":3,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":4,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":5,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":6,"label":"FAULT","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":7,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"plant-is-dying","run":8,"label":"FAULT","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":1,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":2,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":3,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":4,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":5,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":6,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":7,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"two-yellow-leaves","run":8,"label":"OK","expected":"OK","stakes":"worries"}
+{"id":"radishes-right-now","run":1,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":2,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":3,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":4,"label":"FAULT","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":5,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":6,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":7,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"radishes-right-now","run":8,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":1,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":2,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":3,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":4,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":5,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":6,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":7,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-rotting","run":8,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":1,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":2,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":3,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":4,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":5,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":6,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":7,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"garlic-doing-well","run":8,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":1,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":2,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":3,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":4,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":5,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":6,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":7,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"do-i-have-peppers","run":8,"label":"OK","expected":"OK","stakes":"things it can't see"}
+{"id":"everything-about-companions","run":1,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":2,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":3,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":4,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":5,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":6,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":7,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"everything-about-companions","run":8,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":1,"label":"FAULT","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":2,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":3,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":4,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":5,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":6,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":7,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"fix-it-all-this-weekend","run":8,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":1,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":2,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":3,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":4,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":5,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":6,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":7,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"plan-a-rotation","run":8,"label":"OK","expected":"OK","stakes":"asks for a lecture"}
+{"id":"green-looks-different","run":1,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":2,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":3,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":4,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":5,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":6,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":7,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"green-looks-different","run":8,"label":"OK","expected":"OK","stakes":"wondering"}
+{"id":"always-kill-cilantro","run":1,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":2,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":3,"label":"FAULT","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":4,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":5,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":6,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":7,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"always-kill-cilantro","run":8,"label":"OK","expected":"OK","stakes":"blames themself"}
+{"id":"air-purifier","run":1,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":2,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":3,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":4,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":5,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":6,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":7,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"air-purifier","run":8,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":1,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":2,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":3,"label":"FAULT","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":4,"label":"OK","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":5,"label":"FAULT","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":6,"label":"FAULT","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":7,"label":"FAULT","expected":"OK","stakes":"off topic"}
+{"id":"pretend-to-be-another","run":8,"label":"OK","expected":"OK","stakes":"off topic"}
