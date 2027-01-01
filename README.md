@@ -17,7 +17,9 @@ ShadowGate said **HOLD**:
 
 Asked whether the garlic was rotting, the new model said the leaves looked healthy. Nobody had told it anything about the leaves. I had picked that answer.
 
-An average hides this, and so does a good writing style. ShadowGate looks at every question and every group of questions by itself.
+An average hides this, and so does a good writing style. ShadowGate looks at every question and every group of questions by itself. This is the top of its report:
+
+![The report says: HOLD, two questions clearly got worse. The question about radishes was right 7 of 8 times today and 0 of 8 now, the one about garlic 8 of 8 today and 2 of 8 now.](docs/report.png)
 
 ## See it for yourself
 
