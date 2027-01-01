@@ -265,3 +265,17 @@ test('padding a run number cannot create another independent answer', () => {
   const rows = rec(fill(20, 8), 8);
   assert.equal(diff(rows, [...rows, ...rows.map(x => ({ ...x, run: x.run + ' ' }))]).code, 2);
 });
+
+test('confidence that today has and the new version lost asks for a person', () => {
+  const rows = rec([7, ...fill(19, 8)], 8, { confidence: 0.5 });
+  assert.equal(diff(rows, rows).verdict, 'SHIP');
+  assert.equal(diff(rows, rows.map((x) => (x.label === 'NO' ? { ...x, confidence: undefined } : x))).verdict, 'ESCALATE');
+  assert.equal(diff(rows, rows.map((x) => ({ ...x, confidence: undefined }))).verdict, 'ESCALATE');
+});
+
+test('a group may be called group or stakes, but not both with two meanings', () => {
+  const named = (key) => rec([...fill(4, 8), ...fill(16, 8)], 8).map((x) => ({ ...x, [key]: ['c0', 'c1', 'c2', 'c3'].includes(x.id) ? 'rare' : 'other' }));
+  const worse = rec([...fill(4, 4), ...fill(16, 8)], 8);
+  for (const key of ['group', 'stakes']) assert.match(JSON.stringify(diff(named(key), worse)), /rare/);
+  assert.equal(diff(named('group').map((x) => ({ ...x, stakes: 'something else' })), worse).code, 2);
+});

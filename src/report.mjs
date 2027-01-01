@@ -111,8 +111,8 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
         .map((l) => `<option${l === String(r.expected ?? '') ? ' selected' : ''}>${esc(l)}</option>`)
         .join('');
       const command = own
-        ? `shadowgate override --baseline ${quoted(own.baseline)} --scenario ${quoted(replay.scenario)}${own.fixtures ? ` --fixtures ${quoted(own.fixtures)}` : ''} --id ${quoted(r.id)} --expect`
-        : `shadowgate override --scenario ${quoted(replay.scenario)} --id ${quoted(r.id)} --expect`;
+        ? `node bin/shadowgate.mjs override --baseline ${quoted(own.baseline)} --scenario ${quoted(replay.scenario)}${own.fixtures ? ` --fixtures ${quoted(own.fixtures)}` : ''} --id ${quoted(r.id)} --expect`
+        : `node bin/shadowgate.mjs override --scenario ${quoted(replay.scenario)} --id ${quoted(r.id)} --expect`;
       const overrideAction = interactive
         ? `<div class="override-bar" data-id="${esc(r.id)}">
             <label>Right answer <select class="ov-input">${options}</select></label>

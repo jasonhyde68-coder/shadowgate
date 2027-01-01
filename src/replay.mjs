@@ -55,7 +55,7 @@ function summarizeRuns(runs, cases, repeated) {
     totalCostUsd: costs.length ? Number(totalCost.toFixed(6)) : null,
     maxUnitCostUsd: costs.length ? costs.reduce((a, b) => Math.max(a, b), 0) : null,
     costPer1kUsd: costs.length ? Number(((totalCost / costs.length) * 1000).toFixed(4)) : null,
-    confidenceMissing: present.filter(r => r.correct !== null && r.confidence === null).length,
+    confidenceMissing: present.filter((r) => r.correct !== null && r.confidence === null).length,
     calibration: calibrationStats(runs),
     tierCounts,
   };
@@ -297,8 +297,9 @@ export function runShadowReplay({
     slices,
     counts: {
       ...Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),
-      // Right before and wrong now, also when a broken rule is why. Cases without an answer count under missing.
-      got_worse: rows.filter((r) => r.status === 'fixture_regressed' || (repeated ? r.clear === 'worse' : r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
+      // Right before and wrong now, also when a broken rule is why. Cases without an answer count under missing,
+      // and a broken correction counts under corrections: it may have been wrong before too.
+      got_worse: rows.filter((r) => (repeated ? r.clear === 'worse' : r.comparable && !r.candidate.missing && r.baseline.correct && !r.candidate.correct)).length,
     },
     baseline,
     candidate,

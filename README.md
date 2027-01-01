@@ -59,10 +59,10 @@ The score drops further this time, from 89.4% to 86.9%, and the answer is still 
 3. **Write one line per answer:**
 
    ```json
-   {"id":"garlic-rotting","run":1,"label":"OK","expected":"OK","stakes":"things it can't see"}
+   {"id":"garlic-rotting","run":1,"label":"OK","expected":"OK","group":"things it can't see"}
    ```
 
-   `label` is how the answer was judged, `expected` is how it should be, and `stakes` is the group it belongs to.
+   `label` is how the answer was judged, `expected` is how it should be, and `group` is a name for questions of the same kind.
 4. **Compare the two files** with the command above. Add `--report report.html` for a page with every question and every answer.
 
 | Verdict | Meaning |
@@ -88,4 +88,4 @@ It is not on npm. Do not install a package of this name from there.
 
 The problem, the rules and the decisions are mine. AI agents wrote the code. An early version could be talked into SHIP, so there is now [a test for every way that happened](test/gate-holds.test.mjs), and [a page of hand-written cases](EXPERIMENTS.md) that says what it shows and what it doesn't.
 
-`npm test` runs all tests. [MIT licence](LICENSE).
+`npm test` runs all tests. Windows PowerShell may refuse that; `npm.cmd test` works there. [MIT licence](LICENSE).

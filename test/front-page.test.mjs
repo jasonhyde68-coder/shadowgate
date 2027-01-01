@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,7 @@ test('the example on the front page gives what the page says', () => {
 
 test('the table on the front page is counted from the files', () => {
   const share = (file, group) => {
-    const rows = fs.readFileSync(path.join(root, 'examples/model-swap', file), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !group || r.stakes === group);
+    const rows = fs.readFileSync(path.join(root, 'examples/model-swap', file), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !group || r.group === group);
     return [rows.length, `${Math.round((100 * rows.filter((r) => r.label === 'OK').length) / rows.length)}%`];
   };
   const [n, today] = share('today.jsonl'), [, other] = share('new-model.jsonl');
@@ -35,6 +36,27 @@ test('every link on the pages leads somewhere', () => {
   for (const file of ['README.md', 'docs/REFERENCE.md', 'docs/WHAT-IT-MISSES.md', 'examples/model-swap/README.md', 'EXPERIMENTS.md']) {
     for (const [, to] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\((?!https?:)([^)#]+)[^)]*\)/g)) assert.ok(fs.existsSync(path.join(root, path.dirname(file), to)), `${file}: ${to}`);
   }
+});
+
+test('every command on the pages runs as it is written', () => {
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shadow gate ')), 'a copy');
+  fs.cpSync(root, copy, { recursive: true, filter: (from) => !/[\\/](\.git|node_modules)$/.test(from) });
+  try {
+    let ran = 0;
+    for (const file of ['README.md', 'docs/REFERENCE.md']) {
+      for (const [, block] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/```bash\r?\n([\s\S]*?)```/g)) {
+        for (const line of block.split(/\r?\n/).filter((l) => l.startsWith('node bin/shadowgate.mjs'))) {
+          const args = [...line.slice(5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+          for (const a of args.filter((x) => /\.jsonl?$/.test(x))) assert.ok(fs.existsSync(path.join(copy, a)), `${file}: ${a}`);
+          if (args[1] === 'ui') continue; // that one keeps running
+          const r = spawnSync(process.execPath, args, { cwd: copy, encoding: 'utf8' });
+          assert.notEqual(r.status, 2, `${file}: ${line}\n${r.stderr}`);
+          ran++;
+        }
+      }
+    }
+    assert.ok(ran >= 6, `only ${ran} commands found`);
+  } finally { fs.rmSync(path.dirname(copy), { recursive: true, force: true }); }
 });
 
 test('asking for help is not an error', () => {

@@ -28,10 +28,10 @@ node bin/shadowgate.mjs diff --baseline examples/baseline.jsonl --candidate exam
 One JSON object per line. Only `id` and `label` are required.
 
 ```json
-{"id":"ord-02","label":"BLOCK","expected":"BLOCK","stakes":"high","confidence":0.93,"latencyMs":34,"costUsd":0.0012,"event":{"amountUsd":2300,"velocity1h":4}}
+{"id":"ord-02","label":"BLOCK","expected":"BLOCK","group":"high","confidence":0.93,"latencyMs":34,"costUsd":0.0012,"event":{"amountUsd":2300,"velocity1h":4}}
 ```
 
-**The baseline file is the record.** What the case was (`event`), how important it is (`stakes`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told.
+**The baseline file is the record.** What the case was (`event`), which group it belongs to (`group`) and its right answer (`expected`) come from there. The candidate file only brings answers. If it describes a case differently, that is not used, and you are told. `stakes` is an older name for `group` and still works.
 
 | What is missing | What happens |
 |---|---|
@@ -40,7 +40,8 @@ One JSON object per line. Only `id` and `label` are required.
 | The right answer | It never counts as right. If the answer changed: ESCALATE |
 | Speed or cost everywhere | Listed as not checked. HOLD if your policy sets that limit, ESCALATE if today's version has it |
 | Speed for some cases | HOLD. Those are often the ones that ran out of time |
-| Confidence | Listed as not checked |
+| Cost for some cases | ESCALATE if today's version has all of them. HOLD if your policy sets a limit |
+| Confidence, for some cases or all | Listed as not checked. ESCALATE if today's version has all of it. HOLD if your policy sets a limit |
 
 ## Several answers per case
 
@@ -55,7 +56,7 @@ Do this for both versions. Then a drop only counts when it is larger than sharin
 
 | What happens | Verdict |
 |---|---|
-| One case clearly breaks, one `stakes` group or the whole clearly drops | HOLD |
+| One case clearly breaks, one group or the whole clearly drops | HOLD |
 | Too few answers to notice one case breaking completely | ESCALATE, with about how many you need. Often 5 to 8 |
 | A case scores lower, but that can be chance | It is listed, and holds nothing |
 | A hard rule is broken, or a human correction is wrong, even once | HOLD |
@@ -90,7 +91,7 @@ Limits as JSON. Leave out what you do not want to change. An unknown setting sto
 | `maxUnreviewedChanges` changed answers without a right answer | 0, then ESCALATE |
 | `minCoverageRate` share of cases answered | 1.0 |
 | `minAccuracyDelta` accuracy against today | 0 |
-| `maxSliceAccuracyDrop` worst drop in one `stakes` group | 0.05 |
+| `maxSliceAccuracyDrop` worst drop in one group | 0.05 |
 | `maxOverconfidentErrorRate` wrong with confidence of 0.85 or more | 0.1, or today's rate if that is higher. A limit you set is fixed |
 | `maxP95LatencyMs`, `maxP99LatencyMs` | 250, 1000 |
 | `maxCostPer1kUsd`, `maxUnitCostUsd` | 5.00, 0.05 |
@@ -107,7 +108,7 @@ With few cases, a better number can be chance. `requireStatSig` checks that, but
 When somebody finds a wrong answer, lock the right one. Every later version has to get it right.
 
 ```bash
-node bin/shadowgate.mjs override --baseline baseline.jsonl --id ord-02 --expect REVIEW --rationale "New supplier, look first"
+node bin/shadowgate.mjs override --baseline examples/baseline.jsonl --id ord-02 --expect REVIEW --rationale "New supplier, look first"
 node bin/shadowgate.mjs override --remove --id ord-02
 ```
 
@@ -118,7 +119,7 @@ An answer that does not occur in your data is refused as a typo. `--new-label` a
 On a page instead of the command line:
 
 ```bash
-node bin/shadowgate.mjs ui --baseline baseline.jsonl --candidate candidate.jsonl
+node bin/shadowgate.mjs ui --baseline examples/baseline.jsonl --candidate examples/candidate-bad.jsonl
 ```
 
 The page is only reachable from your own computer.
@@ -151,4 +152,4 @@ The page is only reachable from your own computer.
 | `test/what-it-prints.test.mjs` | Checks that the cases behind a verdict are named, and that [what it misses](WHAT-IT-MISSES.md) still has the right numbers |
 | `benchmarks/measure-misses.mjs` | Makes those numbers |
 
-`npm test` runs all tests. [MIT licence](../LICENSE).
+`npm test` runs all tests. Windows PowerShell may refuse to run `npm`; use `npm.cmd` there. [MIT licence](../LICENSE).

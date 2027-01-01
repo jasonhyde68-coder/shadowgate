@@ -57,3 +57,29 @@ test('the page about what it misses has the numbers that come out', () => {
   const half = line({ size: 20, answers: 8, s: 2 }).shadowgate;
   assert.equal(Math.round(1000 / half.HOLD), 6, `the front page says 5 out of 6 slip through, held ${pct(half.HOLD)}`);
 });
+
+test('a broken correction is not also called worse when today was wrong too', () => {
+  const fixtures = path.join(dir, 'corrections.jsonl');
+  const base = file('fix.jsonl', [one('a', 'OK'), one('b', 'OK')]);
+  const lock = spawnSync(process.execPath, ['bin/shadowgate.mjs', 'override', '--baseline', base, '--id', 'a', '--expect', 'NO', '--new-label', '--fixtures', fixtures], { cwd: root, encoding: 'utf8' });
+  assert.equal(lock.status, 0, lock.stderr);
+  const out = diff([one('a', 'OK'), one('b', 'OK')], [one('a', 'OK'), one('b', 'OK')], '--fixtures', fixtures);
+  assert.match(out, /\[HOLD\]/);
+  assert.match(out, /Broken human corrections: got 1/);
+  assert.doesNotMatch(out, /Cases that got worse/);
+  assert.deepEqual(lookAt(out), ['a: a correction is broken: OK today, OK now, right is NO']);
+});
+
+test('group names that only differ in capitals or spaces are pointed out', () => {
+  const rows = ['High', 'high ', 'low'].map((group, i) => ({ ...one(`c${i}`, 'OK'), group }));
+  assert.match(diff(rows, rows), /separate groups, though only capitals or spaces differ: "High", "high "/);
+  assert.doesNotMatch(diff(rows.slice(1), rows.slice(1)), /separate groups/);
+});
+
+test('the command in the report can be copied as it is', () => {
+  const report = path.join(dir, 'r.html');
+  diff([one('a', 'OK')], [one('a', 'NO')], '--report', report);
+  const page = fs.readFileSync(report, 'utf8');
+  assert.match(page, /node bin\/shadowgate\.mjs override --baseline/);
+  assert.doesNotMatch(page, /[^/]shadowgate override/);
+});

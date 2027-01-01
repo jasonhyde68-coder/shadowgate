@@ -107,11 +107,14 @@ export function evaluateGate(replay, policyOverrides = {}) {
     const now = candidate.calibration.overconfidentErrorRate;
     const before = baseline.calibration.overconfidentErrorRate;
     const max = policy.maxOverconfidentErrorRate;
+    const gaps = `confidence not recorded for ${candidate.confidenceMissing} judged answer${candidate.confidenceMissing === 1 ? '' : 's'}`;
+    const lost = candidate.confidenceMissing > 0 && !baseline.confidenceMissing; // today's version has it, so a person should look
     if (asked('maxOverconfidentErrorRate')) {
-      if (now !== null && candidate.confidenceMissing) {
-        add('overconfident_errors', label, 'confidence missing for some judged answers', `<= ${pct(max)}`, false);
-      } else if (now === null) add('overconfident_errors', label, 'no confidence recorded', `<= ${pct(max)}`, false);
+      if (now !== null && candidate.confidenceMissing) add('overconfident_errors', label, gaps, `<= ${pct(max)}`, false);
+      else if (now === null) add('overconfident_errors', label, 'no confidence recorded', `<= ${pct(max)}`, false);
       else add('overconfident_errors', label, pct(now), `<= ${pct(max)}`, now <= max + EPS);
+    } else if (before !== null && lost && (now === null || now <= Math.max(max, before) + EPS || (many && !unlikely(many.overconfident)))) {
+      add('overconfident_errors', label, gaps, `<= ${pct(max)}`, false, false);
     } else if (now === null || before === null) {
       skip('overconfident_errors', label, 'confidence not recorded for both versions', `<= ${pct(max)}`);
     } else if (many) {

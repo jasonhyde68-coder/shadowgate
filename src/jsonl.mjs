@@ -37,14 +37,19 @@ export function loadJsonl(filePath) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !given(obj.id) || !given(obj.label)) {
       throw new Error(`Record in ${where} must include "id" and "label"`);
     }
-    for (const key of ['id', 'expected', 'label', 'stakes']) {
-      if (given(obj[key]) && typeof obj[key] === 'object') throw new Error(key + ' must be a scalar in ' + where);
+    for (const key of ['id', 'expected', 'label', 'stakes', 'group']) {
+      if (given(obj[key]) && typeof obj[key] === 'object') throw new Error(`"${key}" in ${where} must be a text, a number, or true or false`);
+    }
+    // Two names for the same thing. "stakes" is the older one.
+    if (given(obj.group)) {
+      if (given(obj.stakes) && String(obj.stakes) !== String(obj.group)) throw new Error(`"group" and "stakes" in ${where} are two names for the same thing, and say something different`);
+      obj.stakes = obj.group;
     }
     obj.id = String(obj.id);
     // The same case again is a mistake, unless somebody numbered the answers: "run": 1, "run": 2 and so on.
     if (given(obj.run) && !['string', 'number'].includes(typeof obj.run)) throw new Error(`"run" in ${where} must be a number or a name`);
     const run = given(obj.run) ? String(obj.run) : '';
-    if (run !== run.trim()) throw new Error('Remove spaces around run in ' + where);
+    if (run !== run.trim()) throw new Error(`"run" in ${where} has spaces around it`);
     const before = seen.get(obj.id) || new Map();
     if (before.has(run) || (before.size && (run === '') !== before.has(''))) {
       const line = before.get(run) ?? [...before.values()][0];
@@ -287,8 +292,13 @@ export function runJsonlDiff({
     if (given(c.stakes) && c.stakes !== (b.stakes || 'normal')) differs.stakes.push(c.id);
     if (Object.entries(c.event || {}).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(b.event?.[k]))) differs.event.push(c.id);
   }
+  const alike = new Map();
+  for (const name of new Set(baseRecords.map((r) => String(r.stakes || 'normal')))) alike.set(name.trim().toLowerCase(), [...(alike.get(name.trim().toLowerCase()) || []), name]);
+  for (const names of alike.values()) {
+    if (names.length > 1) notes.push(`These are counted as separate groups, though only capitals or spaces differ: ${names.map((x) => JSON.stringify(x)).join(', ')}`);
+  }
   if (differs.expected.length) notes.push(`The candidate file has its own right answer for ${cases(differs.expected)}. Not used: ${some(differs.expected)}`);
-  if (differs.stakes.length) notes.push(`The candidate file rates the importance of ${cases(differs.stakes)} differently. Not used: ${some(differs.stakes)}`);
+  if (differs.stakes.length) notes.push(`The candidate file puts ${cases(differs.stakes)} in another group. Not used: ${some(differs.stakes)}`);
   if (differs.event.length) notes.push(`The candidate file describes ${cases(differs.event)} differently. Not used: ${some(differs.event)}`);
 
   const toRunner = (map, name) => (ev) => {
