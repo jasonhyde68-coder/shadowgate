@@ -170,7 +170,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
             ${answerHtml('Today', r.baseline)}
             ${answerHtml('New version', r.candidate)}
           </div>
-          ${known(r.expected) ? `<div class="right">Right answer: <b>${esc(r.expected)}</b></div>` : ''}
+          ${known(r.expected) && !interactive ? `<div class="right">Right answer: <b>${esc(r.expected)}</b></div>` : ''}
           ${overrideAction}
         </div>
       </details>`;
