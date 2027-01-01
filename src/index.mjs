@@ -12,3 +12,4 @@ export { evaluateGate, DEFAULT_POLICY } from './gate.mjs';
 export { loadFixtures, createFixtureFromOverride, saveFixture } from './fixtures.mjs';
 export { renderTriageHtml } from './report.mjs';
 export { loadJsonl, compileRule, loadDeclarativeRules, runJsonlDiff } from './jsonl.mjs';
+export { mcnemarTest, wilsonInterval, calibrationStats } from './stats.mjs';

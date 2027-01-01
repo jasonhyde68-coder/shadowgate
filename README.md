@@ -4,6 +4,26 @@
 
 Zero runtime dependencies. Runs 100% offline in under 2 seconds.
 
+## Controlled Adversarial Benchmark (`0/6` → `6/6` Traps Caught)
+
+Naive aggregate shadow-eval scripts (checking global accuracy, p95 latency, and mean cost) miss six classic production ML failure modes. Run the reproducible controlled benchmark (`1,124` paired traces, offline in <1s):
+
+```bash
+node benchmarks/run-experiments.mjs
+```
+
+| Trap | Naive Aggregate Gate | ShadowGate v1.0 |
+|---|---:|---:|
+| Negative Control: Clean stat-sig upgrade (`N=200`) | `SHIP` | **`SHIP`** (0% false positive) |
+| EXP-01 · Selection-Bias / Dropped-Crash traces (12% omitted) | `SHIP` | **`HOLD`** (`88.0%` coverage) |
+| EXP-02 · Simpson's Paradox (`+4.5%` global, `-32.5%` high-stakes) | `SHIP` | **`HOLD`** (slice guard) |
+| EXP-03 · Small-Sample Noise (`+8.3%` lift, McNemar `p=0.625`) | `SHIP` | **`HOLD`** (paired stats) |
+| EXP-04 · Overconfident Routing Collapse (`14%` conf≥0.85 errors) | `SHIP` | **`HOLD`** (calibration gate) |
+| EXP-05 · Fail-Open Type Coercion / Null Telemetry Bypass | `SHIP` | **`HOLD`** (fail-closed rules) |
+| EXP-06 · Tail Latency `p99=4200ms` & `$0.18` Spend-Loop Blowup | `SHIP` | **`HOLD`** (p99 + unit-cost gate) |
+
+Full experimental write-up: [EXPERIMENTS.md](EXPERIMENTS.md).
+
 ## Why ShadowGate exists
 
 Across hundreds of real-world production ML systems (Stripe Radar, DoorDash, Instacart, PayPal, Airbnb, LinkedIn, Netflix, Honeycomb, Microsoft), teams rarely ship a raw model straight to users. Four operational patterns separate production reliability from demos:

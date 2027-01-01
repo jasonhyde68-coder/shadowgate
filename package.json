@@ -1,6 +1,6 @@
 {
   "name": "shadowgate",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Local-first shadow-eval, tiered escalation, and human-in-the-loop CI rollout gate for production AI/ML systems.",
   "type": "module",
   "main": "src/index.mjs",
@@ -10,6 +10,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "demo": "node bin/shadowgate.mjs demo",
+    "experiments": "node benchmarks/run-experiments.mjs",
     "check": "node bin/shadowgate.mjs check --scenario fraud-radar",
     "ui": "node bin/shadowgate.mjs ui"
   },

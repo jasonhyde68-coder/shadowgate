@@ -20,8 +20,12 @@ import {
   saveFixture,
   renderTriageHtml,
   runJsonlDiff,
+  mcnemarTest,
+  wilsonInterval,
+  calibrationStats,
 } from '../src/index.mjs';
 import { SCENARIOS, getScenario } from '../datasets/index.mjs';
+import { runAllExperiments } from '../benchmarks/run-experiments.mjs';
 
 test('tiered router resolves clear cases at heuristic tier and escalates low-confidence/high-stakes', () => {
   const tiers = [
@@ -244,4 +248,37 @@ test('shadowgate diff evaluates arbitrary JSONL traces with declarative JSON rul
     badExit = err.status;
   }
   assert.equal(badExit, 1);
+});
+
+test('paired McNemar, Wilson CI, and calibration primitives compute exact bounds', () => {
+  const noise = mcnemarTest(1, 3);
+  assert.equal(noise.significantAt05, false);
+  assert.ok(noise.pValue > 0.5);
+
+  const realLift = mcnemarTest(0, 16);
+  assert.equal(realLift.significantAt05, true);
+  assert.ok(realLift.pValue < 0.001);
+
+  const ci = wilsonInterval(90, 100);
+  assert.ok(ci.low > 0.82 && ci.high < 0.95);
+
+  const cal = calibrationStats([
+    { confidence: 0.95, correct: false },
+    { confidence: 0.95, correct: true },
+  ]);
+  assert.equal(cal.overconfidentErrors, 1);
+  assert.equal(cal.overconfidentErrorRate, 0.5);
+});
+
+test('controlled adversarial benchmark: 0% false positive on clean control, 6/6 traps caught vs 0/6 naive', () => {
+  const rows = runAllExperiments();
+  assert.equal(rows.length, 7);
+
+  const ctrl = rows.find((r) => r.id === 'EXP-00');
+  assert.equal(ctrl.shadowGateVerdict, 'SHIP');
+
+  const traps = rows.filter((r) => r.expectedVerdict === 'HOLD');
+  assert.equal(traps.length, 6);
+  assert.equal(traps.filter((t) => t.caughtByNaive).length, 0);
+  assert.equal(traps.filter((t) => t.caughtByShadowGate).length, 6);
 });

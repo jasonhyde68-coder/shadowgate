@@ -38,29 +38,48 @@ function getField(obj, fieldPath) {
   return cur;
 }
 
+function toFiniteNumber(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
 function matchCondition(event, cond) {
   const actual = getField(event, cond.field);
+  const numericOps = new Set(['>', '>=', '<', '<=']);
+  if (numericOps.has(cond.op)) {
+    const num = toFiniteNumber(actual);
+    if (num === null) return { matched: false, missingField: cond.field };
+    switch (cond.op) {
+      case '>':
+        return { matched: num > cond.value };
+      case '>=':
+        return { matched: num >= cond.value };
+      case '<':
+        return { matched: num < cond.value };
+      case '<=':
+        return { matched: num <= cond.value };
+    }
+  }
+  if (actual === undefined || actual === null) {
+    return { matched: cond.op === 'falsy', missingField: cond.op === 'falsy' ? null : cond.field };
+  }
   switch (cond.op) {
     case '==':
-      return actual === cond.value;
+      return { matched: actual === cond.value };
     case '!=':
-      return actual !== cond.value;
-    case '>':
-      return typeof actual === 'number' && actual > cond.value;
-    case '>=':
-      return typeof actual === 'number' && actual >= cond.value;
-    case '<':
-      return typeof actual === 'number' && actual < cond.value;
-    case '<=':
-      return typeof actual === 'number' && actual <= cond.value;
+      return { matched: actual !== cond.value };
     case 'in':
-      return Array.isArray(cond.value) && cond.value.includes(actual);
+      return { matched: Array.isArray(cond.value) && cond.value.includes(actual) };
     case 'contains':
-      return typeof actual === 'string' && actual.includes(String(cond.value));
+      return { matched: typeof actual === 'string' && actual.includes(String(cond.value)) };
     case 'truthy':
-      return Boolean(actual);
+      return { matched: Boolean(actual) };
     case 'falsy':
-      return !actual;
+      return { matched: !actual };
     default:
       throw new Error(`Unsupported rule operator: ${cond.op}`);
   }
@@ -68,15 +87,32 @@ function matchCondition(event, cond) {
 
 /**
  * Compile a declarative JSON invariant rule into a pure ShadowGate invariant function.
- * Rule fails when decision.label matches `whenLabel` (if set) AND conditions match.
+ * Fail-closed by default (failClosed !== false): missing or unparseable fields on a watched
+ * decision label trigger FAIL_CLOSED_MISSING_FIELD instead of silently passing.
  */
 export function compileRule(ruleDef) {
+  const failClosed = ruleDef.failClosed !== false;
   return function declarativeRule(event, decision) {
     if (ruleDef.whenLabel && decision.label !== ruleDef.whenLabel) {
       return { ok: true };
     }
-    const allOk = !ruleDef.all || ruleDef.all.every((c) => matchCondition(event, c));
-    const anyOk = !ruleDef.any || ruleDef.any.some((c) => matchCondition(event, c));
+    const allResults = (ruleDef.all || []).map((c) => matchCondition(event, c));
+    const anyResults = (ruleDef.any || []).map((c) => matchCondition(event, c));
+
+    if (failClosed) {
+      const missing = [...allResults, ...anyResults].find((r) => r.missingField);
+      if (missing) {
+        return {
+          ok: false,
+          code: 'FAIL_CLOSED_MISSING_FIELD',
+          severity: ruleDef.severity || 'hard',
+          message: `Rule ${ruleDef.code || 'unnamed'} failed closed: missing/invalid field "${missing.missingField}"`,
+        };
+      }
+    }
+
+    const allOk = !ruleDef.all || allResults.every((r) => r.matched);
+    const anyOk = !ruleDef.any || anyResults.some((r) => r.matched);
     if (allOk && anyOk) {
       return {
         ok: false,
@@ -99,7 +135,9 @@ export function loadDeclarativeRules(rulesPath) {
 }
 
 /**
- * Diff two arbitrary JSONL trace exports (from any language/stack) through ShadowGate.
+ * Diff two arbitrary JSONL trace exports through ShadowGate.
+ * Fail-closed on selection bias: baseline IDs missing from candidate are NEVER dropped;
+ * they are recorded as missing_candidate failures so crashed/timed-out traces cannot inflate accuracy.
  */
 export function runJsonlDiff({
   baselinePath,
@@ -108,6 +146,7 @@ export function runJsonlDiff({
   policyPath = null,
   fixturesPath = null,
   scenario = 'jsonl-diff',
+  sliceField = 'stakes',
 }) {
   const baseRecords = loadJsonl(baselinePath);
   const candRecords = loadJsonl(candidatePath);
@@ -115,26 +154,28 @@ export function runJsonlDiff({
   const baseMap = new Map(baseRecords.map((r) => [r.id, r]));
   const candMap = new Map(candRecords.map((r) => [r.id, r]));
 
-  const matchedIds = [];
-  const unmatchedIds = [];
+  const allIds = [];
+  const missingFromCandidate = [];
+  const extraInCandidate = [];
+
   for (const r of baseRecords) {
-    if (candMap.has(r.id)) matchedIds.push(r.id);
-    else unmatchedIds.push(r.id);
+    allIds.push(r.id);
+    if (!candMap.has(r.id)) missingFromCandidate.push(r.id);
   }
   for (const r of candRecords) {
-    if (!baseMap.has(r.id)) unmatchedIds.push(r.id);
+    if (!baseMap.has(r.id)) extraInCandidate.push(r.id);
   }
 
-  const events = matchedIds.map((id) => {
+  const events = allIds.map((id) => {
     const b = baseMap.get(id);
     const c = candMap.get(id);
-    const payload = { ...(b.event || {}), ...(c.event || {}) };
+    const payload = { ...(b?.event || {}), ...(c?.event || {}) };
     return {
       ...payload,
       id,
-      summary: c.summary || b.summary || id,
-      stakes: c.stakes || b.stakes || 'normal',
-      expected: c.expected ?? b.expected,
+      summary: c?.summary || b?.summary || id,
+      stakes: c?.stakes || b?.stakes || 'normal',
+      expected: c?.expected ?? b?.expected,
     };
   });
 
@@ -148,10 +189,11 @@ export function runJsonlDiff({
       return {
         label: 'MISSING',
         confidence: 0,
-        tierUsed: fallbackTier,
+        tierUsed: 'missing',
+        missing: true,
         latencyMs: 0,
         costUsd: 0,
-        reason: 'Event missing from JSONL trace',
+        reason: 'Event missing from candidate trace (possible crash/timeout)',
       };
     }
     return {
@@ -159,6 +201,7 @@ export function runJsonlDiff({
       confidence: rec.confidence ?? 1,
       tierUsed: rec.tierUsed || fallbackTier,
       needsHuman: Boolean(rec.needsHuman),
+      missing: false,
       latencyMs: rec.latencyMs ?? 0,
       costUsd: rec.costUsd ?? 0,
       reason: rec.reason || '',
@@ -173,8 +216,9 @@ export function runJsonlDiff({
     baselineRunner: toRunner(baseMap, 'baseline'),
     candidateRunner: toRunner(candMap, 'candidate'),
     invariants,
+    sliceField,
   });
   const gate = evaluateGate(replay, policy);
 
-  return { replay, gate, unmatchedIds };
+  return { replay, gate, unmatchedIds: [...missingFromCandidate, ...extraInCandidate], missingFromCandidate };
 }
