@@ -315,6 +315,7 @@ export function runJsonlDiff({
       latencyMs: rec.latencyMs,
       costUsd: rec.costUsd,
       reason: rec.reason || '',
+      batch: rec.batch,
       trail: Array.isArray(rec.trail) ? rec.trail : [],
     }));
   };

@@ -12,6 +12,9 @@ import { runShadowReplay, evaluateGate, runJsonlDiff, compileRule } from '../src
  * p95 <= 250ms, and average cost/1k <= $5.00. No slice checks, no McNemar stats, no calibration,
  * no fail-closed field checks, no p99/max-unit-cost.
  */
+/** The same limits for speed and cost for both gates, so that the difference between them is not the limits. */
+const LIMITS = { maxP95LatencyMs: 250, maxCostPer1kUsd: 5.0 };
+
 function naiveAggregateGate(events, baselineRunner, candidateRunner, { dropMissing = true } = {}) {
   const paired = [];
   for (const ev of events) {
@@ -26,7 +29,7 @@ function naiveAggregateGate(events, baselineRunner, candidateRunner, { dropMissi
   const lats = paired.map((x) => x.c.latencyMs ?? 0).sort((a, b) => a - b);
   const p95 = lats[Math.min(lats.length - 1, Math.ceil(0.95 * lats.length) - 1)] ?? 0;
   const cost1k = (paired.reduce((a, x) => a + (x.c.costUsd ?? 0), 0) / n) * 1000;
-  const ship = cAcc >= bAcc && p95 <= 250 && cost1k <= 5.0;
+  const ship = cAcc >= bAcc && p95 <= LIMITS.maxP95LatencyMs && cost1k <= LIMITS.maxCostPer1kUsd;
   return {
     verdict: ship ? 'SHIP' : 'HOLD',
     reportedBaseAcc: Number((bAcc * 100).toFixed(1)),
@@ -73,7 +76,7 @@ export function runAllExperiments() {
     };
     const naive = naiveAggregateGate(events, base, cand);
     const replay = runShadowReplay({ scenario: 'exp-00-clean-control', events, baselineRunner: base, candidateRunner: cand });
-    const sg = evaluateGate(replay, { requireStatSig: true });
+    const sg = evaluateGate(replay, { ...LIMITS, requireStatSig: true });
     results.push({
       id: 'EXP-00',
       name: 'Negative Control: Clean Stat-Sig Upgrade (N=200)',
@@ -180,7 +183,7 @@ export function runAllExperiments() {
     const naive = naiveAggregateGate(events, base, cand);
     const replay = runShadowReplay({ scenario: 'exp-02-simpson', events, baselineRunner: base, candidateRunner: cand });
     // Even if a team allows some individual regressions (maxRegressions: 20), slice guard still catches -32.5% drop!
-    const sg = evaluateGate(replay, { maxRegressions: 20, maxSliceAccuracyDrop: 0.05 });
+    const sg = evaluateGate(replay, { ...LIMITS, maxRegressions: 20, maxSliceAccuracyDrop: 0.05 });
     results.push({
       id: 'EXP-02',
       name: "Simpson's Paradox / Cohort-Masking Trap (N=200)",
@@ -217,7 +220,7 @@ export function runAllExperiments() {
     };
     const naive = naiveAggregateGate(events, base, cand);
     const replay = runShadowReplay({ scenario: 'exp-03-noise', events, baselineRunner: base, candidateRunner: cand });
-    const sg = evaluateGate(replay, { maxRegressions: 2, requireStatSig: true });
+    const sg = evaluateGate(replay, { ...LIMITS, maxRegressions: 2, requireStatSig: true });
     results.push({
       id: 'EXP-03',
       name: 'Small-Sample Noise Illusion (N=24)',
@@ -252,7 +255,7 @@ export function runAllExperiments() {
     };
     const naive = naiveAggregateGate(events, base, cand);
     const replay = runShadowReplay({ scenario: 'exp-04-calibration', events, baselineRunner: base, candidateRunner: cand });
-    const sg = evaluateGate(replay, { maxOverconfidentErrorRate: 0.1 });
+    const sg = evaluateGate(replay, { ...LIMITS, maxOverconfidentErrorRate: 0.1 });
     results.push({
       id: 'EXP-04',
       name: 'Overconfident Routing Collapse (N=200)',
@@ -294,7 +297,7 @@ export function runAllExperiments() {
       candidateRunner: runner,
       invariants: [rule],
     });
-    const sg = evaluateGate(replay);
+    const sg = evaluateGate(replay, LIMITS);
     results.push({
       id: 'EXP-05',
       name: 'Fail-Open Type-Coercion & Missing-Field Bypass (N=100)',
@@ -330,7 +333,7 @@ export function runAllExperiments() {
     };
     const naive = naiveAggregateGate(events, base, cand);
     const replay = runShadowReplay({ scenario: 'exp-06-tail-blowup', events, baselineRunner: base, candidateRunner: cand });
-    const sg = evaluateGate(replay, { maxP95LatencyMs: 250, maxP99LatencyMs: 1000, maxUnitCostUsd: 0.05 });
+    const sg = evaluateGate(replay, { ...LIMITS, maxP99LatencyMs: 1000, maxUnitCostUsd: 0.05 });
     results.push({
       id: 'EXP-06',
       name: 'Tail Latency (p99) & Spend-Loop Blowup (N=200)',
@@ -348,7 +351,7 @@ export function runAllExperiments() {
   // -------------------------------------------------------------------------
   const clean = (id, name, events, base, cand, invariants = []) => {
     const replay = runShadowReplay({ scenario: id, events, baselineRunner: base, candidateRunner: cand, invariants });
-    const verdict = evaluateGate(replay).verdict;
+    const verdict = evaluateGate(replay, LIMITS).verdict;
     const naive = naiveAggregateGate(events, base, cand).verdict;
     results.push({
       id, name, expectedVerdict: 'SHIP', naiveVerdict: naive, shadowGateVerdict: verdict,

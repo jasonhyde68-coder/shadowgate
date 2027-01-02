@@ -1,6 +1,8 @@
 import { runInvariants } from './invariants.mjs';
 import { mcnemarTest, wilsonInterval, calibrationStats } from './stats.mjs';
 import { LEVEL, chanceOfDrop, chanceOfGain, clearCases, blindSpots } from './repeats.mjs';
+import { changeInterval } from './interval.mjs';
+import { chanceOfClumping } from './batches.mjs';
 
 const known = (v) => v !== undefined && v !== null && v !== '';
 /** Labels are names, so true and "true" are the same answer. */
@@ -147,6 +149,7 @@ function readAnswer(out, event, expected, invariants, fallbackTier) {
     reason: out.reason || '',
     violations,
     trail: out.trail || [],
+    batch: known(out.batch) ? String(out.batch) : undefined,
     correct: known(expected) ? !missing && !broken && sameLabel(out.label, expected) : null,
   };
 }
@@ -240,30 +243,32 @@ export function runShadowReplay({
 
   const paired = rows.filter((r) => r.comparable);
   const slices = computeSlices(rows, sliceField);
+  const pair = (r) => ({ n: r.baseline.of, b: r.baseline.right, m: r.candidate.of, c: r.candidate.right });
+  const groups = Object.keys(slices);
+  const inGroup = Object.fromEntries(groups.map((name) => [name, paired.filter((r) => String(r.event?.[sliceField] ?? r[sliceField] ?? 'default') === name)]));
+  for (const name of groups) {
+    slices[name].chance = Math.min(1, chanceOfDrop(inGroup[name].map(pair)) * groups.length); // several groups, several chances to be unlucky
+    slices[name].interval = changeInterval(inGroup[name].map(pair));
+  }
+  const sure = (side) => side.answers.filter((a) => !a.missing && a.confidence !== null);
+  const overconfident = paired.map((r) => [sure(r.baseline), sure(r.candidate)]).filter(([x, y]) => x.length && y.length)
+    .map(([x, y]) => ({ n: x.length, b: x.filter((a) => a.correct || a.confidence < 0.85).length, m: y.length, c: y.filter((a) => a.correct || a.confidence < 0.85).length }));
+  const luck = { level: LEVEL, drop: chanceOfDrop(paired.map(pair)), overconfident: overconfident.length ? chanceOfDrop(overconfident) : 1 };
   let chance = null;
   if (repeated) {
-    const pair = (r) => ({ n: r.baseline.of, b: r.baseline.right, m: r.candidate.of, c: r.candidate.right });
     const clear = clearCases(paired.map(pair));
     paired.forEach((r, i) => (r.clear = clear[i]));
     for (const r of rows) r.status = repeatedStatus(r, r.clear);
-    const groups = Object.keys(slices);
-    for (const name of groups) {
-      const mine = paired.filter((r) => String(r.event?.[sliceField] ?? r[sliceField] ?? 'default') === name);
-      slices[name].chance = Math.min(1, chanceOfDrop(mine.map(pair)) * groups.length); // several groups, several chances to be unlucky
-      slices[name].regressions = mine.filter((r) => r.clear === 'worse').length;
-    }
-    const sure = (side) => side.answers.filter((a) => !a.missing && a.confidence !== null);
-    const overconfident = paired.map((r) => [sure(r.baseline), sure(r.candidate)]).filter(([x, y]) => x.length && y.length)
-      .map(([x, y]) => ({ n: x.length, b: x.filter((a) => a.correct || a.confidence < 0.85).length, m: y.length, c: y.filter((a) => a.correct || a.confidence < 0.85).length }));
+    for (const name of groups) slices[name].regressions = inGroup[name].filter((r) => r.clear === 'worse').length;
+    const clumps = ['baseline', 'candidate'].map((side) => chanceOfClumping(paired.map((r) => r[side].answers.filter((a) => !a.missing).map((a) => ({ batch: a.batch, right: a.correct })))));
     const varies = (side) => rows.filter((r) => mostCommon(r[side].answers.filter((a) => !a.missing).map((a) => a.label)).length > 1).length;
     const size = (side) => { const k = rows.filter((r) => !r[side].missing).map((r) => r[side].answers.filter((a) => !a.missing).length); return [Math.min(...k), Math.max(...k)]; };
     chance = {
-      level: LEVEL,
+      ...luck,
+      clumping: clumps.every((p) => p === null) ? null : Math.min(1, ...clumps.map((p) => (p === null ? 1 : p * 2))), // two versions, two chances to be unlucky
       answers: { baseline: size('baseline'), candidate: size('candidate') },
       varies: { baseline: varies('baseline'), candidate: varies('candidate') },
-      drop: chanceOfDrop(paired.map(pair)),
       gain: chanceOfGain(paired.map(pair)),
-      overconfident: overconfident.length ? chanceOfDrop(overconfident) : 1,
       blind: blindSpots(paired.map(pair)),
       lower: rows.filter((r) => r.status === 'maybe_worse').length,
     };
@@ -294,6 +299,8 @@ export function runShadowReplay({
     costSavingsVsFrontierPct: canCompareCost ? Number((((allFrontier - candidate.totalCostUsd) / allFrontier) * 100).toFixed(1)) : null,
     stats: { pairedRegressions, pairedImprovements, mcnemar: repeated ? null : mcnemarTest(pairedRegressions, pairedImprovements) },
     repeated: chance,
+    single: repeated ? null : luck, // one answer per case: for these pairs the chance of the drop is McNemar's exact test, one-sided
+    interval: changeInterval(paired.map(pair)),
     slices,
     counts: {
       ...Object.fromEntries(STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length])),

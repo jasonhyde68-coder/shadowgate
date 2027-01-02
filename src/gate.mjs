@@ -12,14 +12,18 @@ export const DEFAULT_POLICY = {
   maxUnreviewedChanges: 0,
   minCoverageRate: 1.0,
   maxSliceAccuracyDrop: 0.05,
-  maxP95LatencyMs: 250,
-  maxP99LatencyMs: 1000,
-  maxCostPer1kUsd: 5.0,
-  maxUnitCostUsd: 0.05,
+  maxPossibleDrop: null, // null: no limit until you set one, because only you know what is right for your product
+  maxP95LatencyMs: null,
+  maxP99LatencyMs: null,
+  maxCostPer1kUsd: null,
+  maxUnitCostUsd: null,
+  maxLatencyRatio: 2, // against today, as long as you set no limit of your own
+  maxCostRatio: 2,
   maxOverconfidentErrorRate: 0.1,
   minAccuracyDelta: 0,
   requireStatSig: false,
   requireEnoughAnswers: true,
+  requireRightAnswers: true,
   maxHumanEscalationRate: 0.35,
 };
 
@@ -28,13 +32,17 @@ const pct = (x) => `${(x * 100).toFixed(1)}%`;
 /** Never rounds a shortfall away: one case missing of 30,000 is not "100.0%". */
 const share = (have, all) => (have === all ? pct(all ? 1 : 0) : `${Math.min(99.9, (have / (all || 1)) * 100).toFixed(1)}% (${have} of ${all})`);
 
+/** null switches these off. */
+const CAN_BE_OFF = [...Object.keys(DEFAULT_POLICY).filter((k) => DEFAULT_POLICY[k] === null), 'maxLatencyRatio', 'maxCostRatio'];
+
 export function checkPolicy(policy) {
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw new Error('The policy must be a JSON object');
   for (const [key, value] of Object.entries(policy)) {
     if (!Object.hasOwn(DEFAULT_POLICY, key)) {
       throw new Error(`The policy has unknown setting "${key}". Known: ${Object.keys(DEFAULT_POLICY).join(', ')}`);
     }
-    const wanted = typeof DEFAULT_POLICY[key];
+    if (value === null && CAN_BE_OFF.includes(key)) continue;
+    const wanted = DEFAULT_POLICY[key] === null ? 'number' : typeof DEFAULT_POLICY[key];
     if (typeof value !== wanted || (wanted === 'number' && !Number.isFinite(value))) {
       throw new Error(`Policy setting "${key}" must be ${wanted === 'number' ? 'a number' : 'true or false'}`);
     }
@@ -42,10 +50,14 @@ export function checkPolicy(policy) {
   return policy;
 }
 
-const odds = (p) => (p < 0.0001 ? 'less than 1 in 10,000' : `about 1 in ${Math.round(1 / p).toLocaleString('en-US')}`);
+/** A chance with what it assumes, because it is not the chance that nothing changed. */
+const chance = (p) => `p ${p < 0.0001 ? '< 0.0001' : `= ${Number(p.toPrecision(2))}`} assuming no change`;
+const points = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
 
 /**
  * With several answers per case, a drop has to be larger than the answers vary anyway before it holds a version.
+ * With one answer per case nobody knows how much they vary. Then a drop that can be chance asks for a person, and only
+ * one that chance hardly explains holds. A limit somebody set in the policy always holds.
  * Rules and human corrections stay absolute: one wrong answer is enough.
  */
 export function evaluateGate(replay, policyOverrides = {}) {
@@ -54,7 +66,8 @@ export function evaluateGate(replay, policyOverrides = {}) {
   const asked = (key) => Object.hasOwn(policyOverrides, key);
   const { baseline, candidate, counts } = replay;
   const many = replay.repeated || null; // null: one answer per case
-  const unlikely = (p) => p <= many.level + EPS;
+  const luck = many || replay.single;
+  const unlikely = (p) => p <= luck.level + EPS;
   const checks = [];
   const add = (id, label, actual, limit, ok, blocker = true) => checks.push({ id, label, actual, limit, ok, blocker, skipped: false });
   const skip = (id, label, actual, limit) => checks.push({ id, label, actual, limit, ok: true, blocker: false, skipped: true });
@@ -76,37 +89,53 @@ export function evaluateGate(replay, policyOverrides = {}) {
       add('missing_regressions', 'Cases that clearly got worse, with the ones that got no answer', counts.got_worse + lost, `<= ${policy.maxRegressions}`, false);
     }
   }
-  add('baseline_regressions', many ? 'Cases that clearly got worse' : 'Cases that got worse', counts.got_worse, `<= ${policy.maxRegressions}`, counts.got_worse <= policy.maxRegressions);
+  const once = (key, p) => many || asked(key) || unlikely(p); // does it hold, or ask for a person?
+  const maybe = (stops, p) => (many || stops || p === undefined ? '' : `, which can be chance (${chance(p)})`);
+  {
+    const ok = counts.got_worse <= policy.maxRegressions;
+    const stops = once('maxRegressions', luck.drop);
+    add('baseline_regressions', many ? 'Cases that clearly got worse' : 'Cases that got worse', `${counts.got_worse}${ok ? '' : maybe(stops, luck.drop)}`, `<= ${policy.maxRegressions}`, ok, stops);
+  }
 
   let worst = null;
   for (const [name, s] of Object.entries(replay.slices || {})) {
     if (many && !unlikely(s.chance)) continue;
-    if (s.accuracyDelta < 0 && (!worst || s.accuracyDelta < worst.delta)) worst = { name, delta: s.accuracyDelta };
+    const clear = unlikely(s.chance); // one that luck hardly explains goes before a larger one that can be chance
+    if (s.accuracyDelta < 0 && (!worst || (clear !== worst.clear ? clear : s.accuracyDelta < worst.delta))) worst = { name, delta: s.accuracyDelta, clear, chance: s.chance };
   }
-  add('slice_regression', many ? 'Worst clear drop in one group' : 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`,
-    !worst || -worst.delta <= policy.maxSliceAccuracyDrop + EPS);
+  {
+    const ok = !worst || -worst.delta <= policy.maxSliceAccuracyDrop + EPS;
+    const stops = !worst || once('maxSliceAccuracyDrop', worst.chance);
+    add('slice_regression', many ? 'Worst clear drop in one group' : 'Worst drop in one group', worst ? `${pct(worst.delta)} (${worst.name})${ok ? '' : maybe(stops, worst.chance)}` : '0.0%', `<= ${pct(policy.maxSliceAccuracyDrop)}`, ok, stops);
+  }
   if (worst) checks.at(-1).group = worst.name;
 
   const deltaLimit = `>= ${pct(policy.minAccuracyDelta)}`;
   if (many && replay.accuracyDelta !== null && policy.minAccuracyDelta <= 0) {
     const low = replay.accuracyDelta < policy.minAccuracyDelta - EPS;
     const clear = low && unlikely(many.drop);
-    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}${low ? (clear ? `, by chance ${odds(many.drop)}` : ', which can be chance') : ''}`, deltaLimit, !clear);
+    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}${low ? (clear ? `, ${chance(many.drop)}` : ', which can be chance') : ''}`, deltaLimit, !clear);
   } else if (replay.accuracyDelta !== null) {
-    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}`, deltaLimit,
-      replay.accuracyDelta >= policy.minAccuracyDelta - EPS);
+    const ok = replay.accuracyDelta >= policy.minAccuracyDelta - EPS;
+    const stops = once('minAccuracyDelta', luck.drop);
+    add('accuracy_delta', 'Accuracy against today', `${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}${ok ? '' : maybe(stops, luck.drop)}`, deltaLimit, ok, stops);
   } else if (asked('minAccuracyDelta') && policy.minAccuracyDelta > 0) {
     add('accuracy_delta', 'Accuracy against today', 'no right answers recorded', deltaLimit, false);
   } else {
     skip('accuracy_delta', 'Accuracy against today', 'no right answers recorded', deltaLimit);
   }
 
+  // No worse than X: shown only when the whole 95% range of the change stays above it. Too few answers is no proof of harm, so a person decides.
+  const range = replay.interval;
+  if (policy.maxPossibleDrop !== null && !range) add('possible_drop', 'How much worse it could be', 'no right answers recorded', `at most ${(policy.maxPossibleDrop * 100).toFixed(1)} points worse`, false, false);
+  else if (policy.maxPossibleDrop !== null) add('possible_drop', 'How much worse it could be', `between ${points(range.low)} and ${points(range.high)} points (95% interval)`, `at most ${(policy.maxPossibleDrop * 100).toFixed(1)} points worse`, range.low >= -policy.maxPossibleDrop - EPS, false);
+
   if (policy.requireStatSig && many) {
-    add('better_than_chance', 'Better by more than chance', replay.accuracyDelta > 0 ? `by chance ${odds(many.gain)}` : 'not better', 'less than 1 in 40',
+    add('better_than_chance', 'Better by more than chance', replay.accuracyDelta > 0 ? chance(many.gain) : 'not better', 'p < 0.025',
       replay.accuracyDelta > 0 && many.gain < 0.025);
   } else if (policy.requireStatSig) {
     const { pairedImprovements, pairedRegressions, mcnemar } = replay.stats;
-    add('mcnemar_significance', 'Better by more than chance (McNemar)', `p=${mcnemar.pValue}`, 'p < 0.05 and more better than worse',
+    add('mcnemar_significance', 'Better by more than chance (McNemar)', chance(mcnemar.pValue), 'p < 0.05 and more better than worse',
       pairedImprovements > pairedRegressions && mcnemar.pValue < 0.05);
   }
 
@@ -129,34 +158,46 @@ export function evaluateGate(replay, policyOverrides = {}) {
     } else if (many) {
       add('overconfident_errors', label, pct(now), `<= ${pct(Math.max(max, before))}, or chance`, now <= Math.max(max, before) + EPS || !unlikely(many.overconfident));
     } else {
-      add('overconfident_errors', label, pct(now), `<= ${pct(Math.max(max, before))}`, now <= Math.max(max, before) + EPS);
+      const ok = now <= Math.max(max, before) + EPS;
+      const stops = unlikely(luck.overconfident);
+      add('overconfident_errors', label, `${pct(now)}${ok ? '' : maybe(stops, luck.overconfident)}`, `<= ${pct(Math.max(max, before))}`, ok, stops);
     }
   }
 
-  // Speed and cost. Nothing recorded is "not checked", unless the policy asks for it.
+  // Speed and cost. A limit somebody set is a limit. Without one, a person looks when it is far above today's, and the
+  // numbers are shown. Nobody else can know whether 250 ms or 5 dollars is a lot for this product.
   // Gaps in the speed are never fine: the cases without a time are often the ones that ran out of it.
-  const measured = (id, label, key, field, missing, show, gapsHold = false) => {
-    const limit = `<= ${show(policy[key])}`;
+  const measured = (id, label, key, field, gap, show, ratio, gapsHold = false) => {
     const value = candidate[field];
     const before = baseline[field];
-    if (value === null) {
-      if (asked(key)) add(id, label, 'not recorded', limit, false);
-      else if (before !== null) add(id, label, 'not recorded, but today\'s version has it', limit, false, false); // a person should look
-      else skip(id, label, 'not recorded', limit);
-    } else if (missing && value <= policy[key] + EPS) {
-      const gaps = `not recorded for ${missing} ${many ? 'answer' : 'case'}${missing === 1 ? '' : 's'}`;
-      if (gapsHold || asked(key)) add(id, label, gaps, limit, false);
-      else if (before !== null && !baseline.costMissing) add(id, label, gaps, limit, false, false);
-      else skip(id, label, gaps, limit);
-    } else {
-      add(id, label, show(value), limit, value <= policy[key] + EPS);
+    const missing = candidate[gap];
+    const gaps = `not recorded for ${missing} ${many ? 'answer' : 'case'}${missing === 1 ? '' : 's'}`;
+    if (policy[key] !== null) {
+      const limit = `<= ${show(policy[key])}`;
+      if (value === null) add(id, label, 'not recorded', limit, false);
+      else if (missing && value <= policy[key] + EPS) add(id, label, gaps, limit, false);
+      else add(id, label, show(value), limit, value <= policy[key] + EPS);
+      checks.at(-1).above = policy[key];
+      return;
+    }
+    if (ratio === null) return; // no limit set: nothing to check
+    const limit = `<= ${ratio} times today's`;
+    if (value === null && before === null) skip(id, label, 'not recorded', limit);
+    else if (value === null) add(id, label, "not recorded, but today's version has it", limit, false, false);
+    else if (missing > baseline[gap]) add(id, label, gaps, limit, false, gapsHold);
+    else if (missing) skip(id, label, gaps, limit);
+    else if (before === null) skip(id, label, `${show(value)}, and today's was not recorded`, limit);
+    else {
+      add(id, label, `${show(value)}, today ${show(before)}`, limit, value <= before * ratio + EPS, asked(ratioKey[key]));
+      checks.at(-1).above = before * ratio;
     }
   };
+  const ratioKey = { maxP95LatencyMs: 'maxLatencyRatio', maxCostPer1kUsd: 'maxCostRatio' };
   const ms = (v) => `${v} ms`;
-  measured('p95_latency', 'Speed, 95 of 100 cases (p95)', 'maxP95LatencyMs', 'p95LatencyMs', candidate.latencyMissing, ms, true);
-  measured('p99_latency', 'Speed, 99 of 100 cases (p99)', 'maxP99LatencyMs', 'p99LatencyMs', candidate.latencyMissing, ms, true);
-  measured('cost_budget', 'Cost per 1,000 cases', 'maxCostPer1kUsd', 'costPer1kUsd', candidate.costMissing, (v) => `$${v.toFixed(2)}`);
-  measured('max_unit_cost', 'Most expensive case', 'maxUnitCostUsd', 'maxUnitCostUsd', candidate.costMissing, (v) => `$${v.toFixed(4)}`);
+  measured('p95_latency', 'Speed, 95 of 100 cases (p95)', 'maxP95LatencyMs', 'p95LatencyMs', 'latencyMissing', ms, policy.maxLatencyRatio, true);
+  measured('p99_latency', 'Speed, 99 of 100 cases (p99)', 'maxP99LatencyMs', 'p99LatencyMs', 'latencyMissing', ms, null); // a few slow answers decide this one, so it is only judged against a limit
+  measured('cost_budget', 'Cost per 1,000 cases', 'maxCostPer1kUsd', 'costPer1kUsd', 'costMissing', (v) => `$${v.toFixed(2)}`, policy.maxCostRatio);
+  measured('max_unit_cost', 'Most expensive case', 'maxUnitCostUsd', 'maxUnitCostUsd', 'costMissing', (v) => `$${v.toFixed(4)}`, null);
 
   // These do not break anything, they ask for a person
   {
@@ -177,6 +218,16 @@ export function evaluateGate(replay, policyOverrides = {}) {
   const escalationRate = candidate.humanEscalations / (many ? candidate.answers || 1 : replay.totalEvents || 1);
   add('human_escalation_rate', 'Cases sent to a person', pct(escalationRate), `<= ${pct(policy.maxHumanEscalationRate)}`,
     escalationRate <= policy.maxHumanEscalationRate + EPS, false);
+
+  if (replay.accuracyDelta === null) {
+    const none = ['right_answers', 'Cases with a right answer', 'none, so nobody can say whether it got worse', 'at least one'];
+    if (policy.requireRightAnswers) add(...none, false, false);
+    else skip(...none);
+  }
+  if (many && many.clumping !== null) {
+    const p = many.clumping;
+    add('batches', 'Wrong answers spread over the batches', p > 0.01 ? 'yes' : `no, they come together (p ${p < 0.001 ? '< 0.001' : `= ${Number(p.toPrecision(2))}`} if answers did not depend on each other)`, 'p > 0.01', p > 0.01, false);
+  }
 
   const failed = [...checks.filter((c) => !c.ok && c.blocker), ...checks.filter((c) => !c.ok && !c.blocker)];
   const verdict = !failed.length ? 'SHIP' : failed[0].blocker ? 'HOLD' : 'ESCALATE';

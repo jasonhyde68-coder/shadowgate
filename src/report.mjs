@@ -11,6 +11,7 @@ function esc(s) {
 }
 
 const num = (v, show) => (typeof v === 'number' && Number.isFinite(v) ? show(v) : null);
+const points = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
 const ms = (v) => num(v, (n) => `${n} ms`);
 const usd = (v) => num(v, (n) => `$${n.toFixed(4)}`);
 /** How many questions are opened above the checks. The rest follow below them. */
@@ -142,6 +143,7 @@ export function renderTriageHtml({ scenarioMeta, replay, gate, notes = [], label
   const numbers = [
     ['Questions', String(replay.totalEvents)],
     ['Right answers', replay.baseline.accuracy === null && replay.candidate.accuracy === null ? null : `${pct(replay.baseline.accuracy)} → ${pct(replay.candidate.accuracy)}`],
+    ['Likely change', replay.interval ? `${points(replay.interval.low)} to ${points(replay.interval.high)} points` : null, '95% interval, for these questions'],
     [replay.repeated ? 'Clearly better' : 'Better', replay.counts.improved ? String(replay.counts.improved) : null],
     ['Human corrections', replay.lockedFixturesCount ? `${replay.lockedFixturesCount - replay.counts.fixture_regressed} of ${replay.lockedFixturesCount} hold` : null],
     ['Speed, 95 of 100', ms(replay.candidate.p95LatencyMs)],

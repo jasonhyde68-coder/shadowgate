@@ -13,4 +13,6 @@ export { loadFixtures, createFixtureFromOverride, saveFixture } from './fixtures
 export { renderTriageHtml } from './report.mjs';
 export { loadJsonl, compileRule, loadDeclarativeRules, runJsonlDiff } from './jsonl.mjs';
 export { chanceOfDrop, chanceOfGain } from './repeats.mjs';
+export { changeInterval } from './interval.mjs';
+export { chanceOfClumping } from './batches.mjs';
 export { mcnemarTest, wilsonInterval, calibrationStats } from './stats.mjs';

@@ -31,13 +31,13 @@ export function casesBehind(replay, gate) {
       (group === undefined || String(row.stakes) === group)) {
       put(3, 'scored lower', change);
     }
-    else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > gate.policy.maxUnitCostUsd)) put(3, 'over the cost limit for one answer');
+    else if (failed.has('max_unit_cost') && now.answers.some(a => a.costUsd > failed.get('max_unit_cost').above)) put(3, 'over the cost limit for one answer');
     else if (failed.has('overconfident_errors') && now.answers.some(a => a.correct === false && a.confidence >= 0.85)) put(3, 'wrong while it was sure');
     else if (failed.has('overconfident_errors') && now.answers.some(a => !a.missing && a.correct !== null && a.confidence === null)) put(3, 'confidence not recorded');
-    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > gate.policy.maxCostPer1kUsd)) put(3, 'costs more than the average may be');
+    else if (failed.has('cost_budget') && now.answers.some(a => a.costUsd * 1000 > failed.get('cost_budget').above)) put(3, 'costs more than the average may be');
     else if ((failed.has('cost_budget') || failed.has('max_unit_cost')) && now.answers.some(a => !a.missing && a.costUsd === null)) put(3, 'cost not recorded');
-    else if ((failed.has('p95_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP95LatencyMs)) ||
-      (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > gate.policy.maxP99LatencyMs))) put(3, 'slower than the limit');
+    else if ((failed.has('p95_latency') && now.answers.some(a => a.latencyMs > failed.get('p95_latency').above)) ||
+      (failed.has('p99_latency') && now.answers.some(a => a.latencyMs > failed.get('p99_latency').above))) put(3, 'slower than the limit');
     else if ((failed.has('p95_latency') || failed.has('p99_latency')) && now.answers.some(a => !a.missing && a.latencyMs === null)) put(3, 'speed not recorded');
     else if (now.needsHuman) put(4, 'needs human review');
     else if (now.violations.length) put(4, `soft rule ${rules(now)}`);
@@ -57,6 +57,8 @@ function sentence(check, { replay, policy }) {
   const { counts, candidate, baseline } = replay;
   const clearly = replay.repeated ? 'clearly ' : '';
   const measured = /^\$?\d/.test(String(check.actual));
+  const luck = replay.repeated || check.blocker ? '' : ', which can be chance'; // one answer per case
+  const ownLimit = (...keys) => keys.some((k) => policy[k] !== null);
   switch (check.id) {
     case 'missing_regressions': return `${count(check.actual - counts.got_worse, 'question')} that went well today got no answer`;
     case 'coverage_rate': {
@@ -68,27 +70,33 @@ function sentence(check, { replay, policy }) {
     case 'invariant_violations':
       return candidate.invariantViolations === 1 ? 'a hard rule was broken' : `hard rules were broken ${count(candidate.invariantViolations, 'time')}`;
     case 'baseline_regressions':
-      return `${count(counts.got_worse, 'question')} ${clearly}got worse`;
+      return `${count(counts.got_worse, 'question')} ${clearly}got worse${luck}`;
     case 'slice_regression': {
       const s = replay.slices[check.group];
       const who = Object.keys(replay.slices).length === 1 ? 'the overall score' : `the group “${check.group}”`; // one group is everything
-      return `${who} ${clearly}dropped, from ${pct(s.baselineAccuracy)} to ${pct(s.candidateAccuracy)} right`;
+      return `${who} ${clearly}dropped, from ${pct(s.baselineAccuracy)} to ${pct(s.candidateAccuracy)} right${luck}`;
     }
     case 'accuracy_delta':
       if (replay.accuracyDelta === null) return 'no right answers were recorded';
       if (replay.accuracyDelta >= 0) return 'the overall score did not rise enough';
-      return `the overall score ${policy.minAccuracyDelta <= 0 ? clearly : ''}dropped, from ${pct(baseline.accuracy)} to ${pct(candidate.accuracy)} right`;
+      return `the overall score ${policy.minAccuracyDelta <= 0 ? clearly : ''}dropped, from ${pct(baseline.accuracy)} to ${pct(candidate.accuracy)} right${luck}`;
+    case 'batches':
+      return 'wrong answers come together in the same batches, so the answers depend on each other and prove less than they seem to';
+    case 'possible_drop':
+      return 'with these answers, a larger drop than you allow cannot be ruled out';
+    case 'right_answers':
+      return 'no right answers were recorded, so nobody can say whether it got worse';
     case 'better_than_chance':
     case 'mcnemar_significance':
       return 'it is not better by more than chance';
     case 'overconfident_errors':
-      return measured ? 'too many answers are wrong and sure at the same time' : 'its confidence was not recorded for every answer';
+      return measured ? `too many answers are wrong and sure at the same time${luck}` : 'its confidence was not recorded for every answer';
     case 'p95_latency':
     case 'p99_latency':
-      return measured ? 'it is too slow' : 'its speed was not recorded for every answer';
+      return measured ? (ownLimit('maxP95LatencyMs', 'maxP99LatencyMs') ? 'it is too slow' : 'it is much slower than today') : 'its speed was not recorded for every answer';
     case 'cost_budget':
     case 'max_unit_cost':
-      return measured ? 'it costs too much' : 'its cost was not recorded for every answer';
+      return measured ? (ownLimit('maxCostPer1kUsd', 'maxUnitCostUsd') ? 'it costs too much' : 'it costs much more than today') : 'its cost was not recorded for every answer';
     case 'enough_answers':
       return 'with this few answers, a question could break completely without being noticed';
     case 'unreviewed_changes':

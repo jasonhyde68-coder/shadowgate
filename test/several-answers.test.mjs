@@ -125,7 +125,7 @@ test('one case that breaks completely holds, also when everything else gets bett
 test('a small drop in every case holds, though no single case is clear', () => {
   const r = diff(rec(fill(40, 6), 6), rec(fill(40, 5), 6));
   assert.equal(r.verdict, 'HOLD');
-  assert.match(r.out, /Accuracy against today: got -16\.7%, by chance less than 1 in 10,000/);
+  assert.match(r.out, /Accuracy against today: got -16\.7%, p < 0\.0001 assuming no change/);
 });
 
 test('a drop in one group holds, though the others make up for it', () => {
@@ -193,7 +193,7 @@ test('fewer answers for every case, or today recorded unevenly, is not a loss', 
 test('changed answers nobody has judged: today\'s own variation is no news, a new answer or a clear shift is', () => {
   const free = (labels) => labels.map((label, i) => ({ id: 'a', run: i, label }));
   const today = free(['X', 'X', 'X', 'X', 'Y', 'Y']);
-  const open = ['--policy', file({ requireEnoughAnswers: false })];
+  const open = ['--policy', file({ requireEnoughAnswers: false, requireRightAnswers: false })];
   assert.equal(diff(today, free(['X', 'X', 'X', 'Y', 'Y', 'Y']), ...open).verdict, 'SHIP');
   assert.equal(diff(today, free(['X', 'X', 'X', 'X', 'Y', 'Z']), ...open).verdict, 'ESCALATE');
   assert.equal(diff(free(['X', 'X', 'X', 'X', 'X', 'Y']), free(['Y', 'Y', 'Y', 'Y', 'Y', 'Y']), ...open).verdict, 'ESCALATE');

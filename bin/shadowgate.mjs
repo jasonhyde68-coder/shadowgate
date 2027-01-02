@@ -100,6 +100,7 @@ function runOwnData(flags, fixturesPath, fixturesRequired) {
   return { sc, ...res, labels, name: path.basename(flags.candidate) };
 }
 
+const points = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
 const pct = (x) => (x === null ? 'not known' : `${(x * 100).toFixed(1)}%`);
 
 /** Names come from the data. Without control characters, so that one cannot rewrite what the screen says. */
@@ -119,6 +120,8 @@ function printSummary({ sc, replay, gate, notes, name }) {
     `  Accuracy:  ${pct(replay.baseline.accuracy)} -> ${pct(c.accuracy)}` +
       (replay.accuracyDelta === null ? ' (no right answers recorded)' : ` (${replay.accuracyDelta >= 0 ? '+' : ''}${pct(replay.accuracyDelta)}, ${c.judged} of ${replay.totalEvents} cases have a right answer)`)
   );
+  const range = replay.interval;
+  if (range) console.log(`  Range:     the real change is likely between ${points(range.low)} and ${points(range.high)} points (95% interval, for these questions)`);
   console.log(
     `  Diff:      better=${replay.counts.improved}, worse=${replay.counts.got_worse}${replay.repeated ? `, lower_but_maybe_chance=${replay.repeated.lower}` : ''}, missing=${replay.counts.missing_candidate}, rules_broken=${c.invariantViolations}, unjudged_changes=${replay.counts.unlabelled_changed}`
   );

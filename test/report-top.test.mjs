@@ -43,7 +43,7 @@ test('the example: the verdict in words, the two questions behind it, and the ot
 test('SHIP says what it does not know', () => {
   const r = look('examples/model-swap/today.jsonl', 'examples/model-swap/today-again.jsonl');
   assert.equal(r.title, 'SHIP: everything that could be checked has passed');
-  assert.deepEqual(r.also, ['Three questions scored lower, but that can be chance.', 'Five checks could not be made, see below.']);
+  assert.deepEqual(r.also, ['Three questions scored lower, but that can be chance.', 'Three checks could not be made, see below.']);
   assert.deepEqual(r.first, []);
 });
 
@@ -82,8 +82,10 @@ test('a question that broke stays broken when one of its answers is missing', ()
 
 test('a number that is missing is not called slow or expensive', () => {
   const rows = (more) => names(20).flatMap((id) => often(id, 8, more));
-  assert.equal(look(rows({ latencyMs: 100 }), rows({ latencyMs: 9000 })).title, 'HOLD: it is too slow');
-  assert.equal(look(rows({ costUsd: 0.001 }), rows({ costUsd: 3 })).title, 'HOLD: it costs too much');
+  assert.equal(look(rows({ latencyMs: 100 }), rows({ latencyMs: 9000 })).title, 'ESCALATE: it is much slower than today');
+  assert.equal(look(rows({ costUsd: 0.001 }), rows({ costUsd: 3 })).title, 'ESCALATE: it costs much more than today');
+  assert.equal(look(rows({ latencyMs: 100 }), rows({ latencyMs: 9000 }), { maxP95LatencyMs: 250 }).title, 'HOLD: it is too slow');
+  assert.equal(look(rows({ costUsd: 0.001 }), rows({ costUsd: 3 }), { maxCostPer1kUsd: 5 }).title, 'HOLD: it costs too much');
   assert.equal(look(rows({ latencyMs: 100 }), rows({})).title, 'ESCALATE: its speed was not recorded for every answer');
   assert.equal(look(rows({ costUsd: 0.001 }), rows({})).title, 'ESCALATE: its cost was not recorded for every answer');
 });
@@ -117,7 +119,7 @@ test('a group drop points to the lower scoring cases without calling them indivi
 
 test('a unit cost breach points to the expensive case', () => {
   const base = names(20).flatMap(id => often(id,8,{costUsd:0.001}));
-  const r = look(base,base.map((x,i) => i===120 ? {...x,costUsd:0.08} : x));
+  const r = look(base,base.map((x,i) => i===120 ? {...x,costUsd:0.08} : x),{maxUnitCostUsd:0.05});
   assert.match(r.title,/costs too much/);
   assert.deepEqual(r.first,['q15']);
 });

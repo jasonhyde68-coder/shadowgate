@@ -64,9 +64,35 @@ Held by ShadowGate, by the number of answers to each question.
 
 More questions make it harder to be sure about a single one. With 5 answers to 100 questions, a question that breaks completely is held in only 41%. In the other 59% the verdict is `ESCALATE`: too few answers, a person has to look. It never said `SHIP`.
 
+## Asking for more certainty
+
+SHIP means that nothing clearly got worse. With `maxPossibleDrop` it has to mean more: the whole range of the likely change has to stay above the drop you allow. Otherwise a person looks.
+
+Shipped in how many of 1,000 comparisons, with 20 questions and 8 answers each:
+
+| What really happened | No limit | At most 10 points | At most 5 points |
+|---|---|---|---|
+| Nothing changed | 99% | 91% | 35% |
+| One question, always right, is now right half the time | 84% | 56% | 9% |
+
+It catches more, and it also sends more good versions to a person. If 5 points matter to you, ask more questions, or ask them more often.
+
+## One answer to each question
+
+Then nobody knows how much the answers vary by themselves, and most comparisons go to a person:
+
+| What really happened | Questions | SHIP | ESCALATE | HOLD |
+|---|---|---|---|---|
+| Nothing changed | 20 | 29% | 71% | 0% |
+| Nothing changed | 100 | 0.3% | 99.4% | 0.3% |
+| One question, always right, is now always wrong | 20 | 0% | 99.9% | 0.1% |
+| One question, always right, is now always wrong | 100 | 0% | 99.1% | 0.9% |
+| Every question 10 points lower | 20 | 4% | 95% | 0.9% |
+| Every question 10 points lower | 100 | 0% | 55% | 45% |
+
 ## What this does not show
 
-- Real models don't roll dice. Their answers can depend on each other, for example when a service has a bad hour. These results may not carry over to dependent answers.
+- Real models don't roll dice. Their answers can depend on each other, for example when a service has a bad hour. These results may not carry over to dependent answers. If you record a `batch` with each answer, ShadowGate asks for a person when wrong answers come together in one.
 - The situations were chosen by hand. Other damage gives other numbers.
 - The simulation assumes perfectly accurate grading. With real answers, judging is where most mistakes get in.
 

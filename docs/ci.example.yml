@@ -12,13 +12,13 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: jasonhyde68-coder/shadowgate
           path: shadowgate
           # ref: pin this to a commit you have looked at
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       # - run: your command that writes candidate.jsonl

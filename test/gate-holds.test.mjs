@@ -62,9 +62,10 @@ test('one missing case among 30,000 is not rounded away', () => {
 test('two empty files hold', () => assert.equal(diff(lines([]), lines([])).verdict, 'HOLD'));
 
 test('the candidate cannot bring its own right answers', () => {
-  const r = diff(BASE, lines(rows(20)));
+  const r = diff(BASE, lines(rows(20)), '--policy', file({ maxRegressions: 0 }));
   assert.equal(r.verdict, 'HOLD');
   assert.match(r.out, /own right answer for 5 cases/);
+  assert.equal(diff(BASE, lines(rows(20))).verdict, 'ESCALATE', 'five of twenty, asked once: a person has to look');
 });
 
 test('the candidate cannot describe a case differently to get past a rule', () => {
@@ -94,13 +95,14 @@ test('changed answers without a right answer go to a person, and are not counted
   assert.equal(changed.code, 1);
   assert.match(changed.out, /no right answers recorded/);
   assert.doesNotMatch(changed.out, /100\.0%/);
-  assert.equal(diff(base, base).verdict, 'SHIP');
+  assert.equal(diff(base, base).verdict, 'ESCALATE', 'nothing changed, but nobody can say whether it was right');
+  assert.equal(diff(base, base, '--policy', file({ requireRightAnswers: false })).verdict, 'SHIP');
 });
 
 test('a case that got worse counts as worse, also when a broken rule is why', () => {
   const base = lines(rows(20, (i) => (i < 2 ? { label: i ? 'BLOCK' : 'APPROVE', expected: 'BLOCK', event: { amountUsd: 5000 } } : {})));
   const cand = lines(rows(20, (i) => (i < 2 ? { label: i ? 'APPROVE' : 'BLOCK', event: undefined } : {})));
-  const r = diff(base, cand, '--rules', file([BIG]), '--policy', file({ maxInvariantViolations: 5 }));
+  const r = diff(base, cand, '--rules', file([BIG]), '--policy', file({ maxInvariantViolations: 5, maxRegressions: 0 }));
   assert.equal(r.verdict, 'HOLD');
   assert.match(r.out, /Cases that got worse: got 1/);
 });
@@ -128,7 +130,7 @@ test('speed and cost that were not recorded are never 0', () => {
 });
 
 test('numbers written as text are read, nonsense stops the run', () => {
-  assert.equal(diff(BASE, lines(rows(20, (i) => ({ ...risky(i), latencyMs: '9000' })))).verdict, 'HOLD');
+  assert.equal(diff(BASE, lines(rows(20, (i) => ({ ...risky(i), latencyMs: '9000' }))), '--policy', file({ maxP95LatencyMs: 250 })).verdict, 'HOLD');
   assert.equal(diff(BASE, lines(rows(20, (i) => ({ ...risky(i), latencyMs: 'fast' })))).code, 2);
   assert.equal(diff(BASE, lines(rows(20, (i) => ({ ...risky(i), confidence: 95 })))).code, 2);
 });
